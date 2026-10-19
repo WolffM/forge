@@ -844,6 +844,13 @@ public class ComputerUtilMana {
         boolean purePhyrexian = cost.containsOnlyPhyrexianMana();
         boolean hasConverge = sa.getHostCard().hasConverge();
         Multimap<ManaCostShard, SpellAbility> sourcesForShards = getSourcesForShards(cost, sa, ai, test, checkPlayable, hasConverge);
+        // Every mana ability this payment looks at is left producing what it produced before.
+        // canPayShardWithSpellAbility writes a candidate's express choice before the candidate can
+        // still be turned down (Black Lotus's AILogic, a sacrifice or tap already spoken for), and a
+        // test payment uses nothing at all. A choice left behind on a human's "any color" source is
+        // read by ManaEffect as that player's answer to "Select Mana to Produce" the next time they
+        // tap it, so the question is never asked.
+        final Map<AbilityManaPart, String> expressBefore = expressChoices(sourcesForShards);
 
         final CardCollection hand = otherCardsInHand(ai, sa);
 
@@ -1068,6 +1075,9 @@ public class ComputerUtilMana {
             manapool.refundMana(manaSpentToPay);
             if (test) {
                 resetPayment(paymentList);
+            }
+            restoreExpressChoices(expressBefore);
+            if (test) {
                 // TODO should probably only record when canPlayAndPayFor
                 // TODO doesn't count multiple copies filtered by dedupeCards
                 Set<ManaCostBeingPaid> unpaid = AiCardMemory.getMemorySet(ai, AiCardMemory.MemorySetMana.UNPAID_COSTS);
@@ -1108,6 +1118,7 @@ public class ComputerUtilMana {
             manapool.refundMana(manaSpentToPay);
             resetPayment(paymentList);
         }
+        restoreExpressChoices(expressBefore);
 
         return paymentList;
     }
@@ -1310,6 +1321,26 @@ public class ComputerUtilMana {
                 sa.setXManaCostPaid(null);
             }
         }
+    }
+
+    // every mana part of each source, the sub-abilities' too: "Add {C}. If ..., instead add any color" writes its choice there
+    private static Map<AbilityManaPart, String> expressChoices(final Multimap<ManaCostShard, SpellAbility> sources) {
+        final Map<AbilityManaPart, String> choices = new IdentityHashMap<>();
+        if (sources != null) {
+            for (final SpellAbility ma : sources.values()) {
+                for (SpellAbility part = ma; part != null; part = part.getSubAbility()) {
+                    final AbilityManaPart mana = part.getManaPart();
+                    if (mana != null) {
+                        choices.putIfAbsent(mana, mana.getExpressChoice());
+                    }
+                }
+            }
+        }
+        return choices;
+    }
+
+    private static void restoreExpressChoices(final Map<AbilityManaPart, String> choices) {
+        choices.forEach(AbilityManaPart::setExpressChoice);
     }
 
     /**
