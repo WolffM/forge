@@ -20,6 +20,7 @@ package forge.util;
 import java.security.SecureRandom;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
@@ -29,6 +30,15 @@ import java.util.concurrent.atomic.LongAdder;
  * MyRandom class.<br>
  * Preferably all Random numbers should be retrieved using this wrapper class
  * </p>
+ *
+ * <p>Every game draws from its own {@code Random} (see {@code Match.getRandom()}), so several
+ * games can share one JVM without consuming each other's randomness and a seeded game is
+ * reproducible. Code runs "for a game" when its thread is <em>bound</em> to that game's
+ * {@code Random}: {@link #bind} does it for a scope, and {@link #propagate} carries the
+ * submitting thread's binding into a task handed to another thread or a pool, at submission
+ * (pool threads are reused, so a binding inherited at thread creation would be wrong).
+ * {@link #getRandom()} answers the bound {@code Random}, or this thread's own stream outside any
+ * game (deck generation, drafts, booster packs).</p>
  * 
  * @author Forge
  * @version $Id$
@@ -99,6 +109,15 @@ public class MyRandom {
         return sb.toString();
     }
 
+    /** The random of the game this thread is working for, if any. */
+    private static final ThreadLocal<Random> BOUND = new ThreadLocal<>();
+
+    /** Ends a {@link #bind} scope, restoring the binding it replaced. */
+    public interface Scope extends AutoCloseable {
+        @Override
+        void close();
+    }
+
     public static boolean percentTrue(final int percent) {
         return percent > MyRandom.getRandom().nextInt(100);
     }
@@ -106,26 +125,80 @@ public class MyRandom {
     /**
      * Gets the random.
      * 
-     * @return the random for the current thread
+     * @return the random of the game this thread works for, or this thread's own stream outside any game
      */
     public static Random getRandom() {
-        return random.get();
+        final Random bound = BOUND.get();
+        return bound != null ? bound : random.get();
+    }
+
+    /** The random this thread is bound to, or {@code null} when it works for no game. */
+    public static Random getBound() {
+        return BOUND.get();
     }
 
     /**
      * Sets the random provider for the current thread (and threads it spawns
-     * afterwards). Used for deterministic simulation.
+     * afterwards). Used for deterministic simulation. A thread bound to a game keeps drawing from
+     * that game's random; to swap it, {@link #bind} another.
      * @param random the random
      */
     public static void setRandom(Random random) {
         MyRandom.random.set(random instanceof CountingRandom ? (CountingRandom) random : new CountingRandom(random));
     }
 
+    /**
+     * Binds this thread to {@code r} until the returned scope is closed; {@code null} unbinds
+     * it for the scope. Scopes nest: closing one restores the binding it replaced.
+     */
+    public static Scope bind(final Random r) {
+        final Random prev = BOUND.get();
+        set(r);
+        return () -> set(prev);
+    }
+
+    private static void set(final Random r) {
+        if (r == null) {
+            BOUND.remove();
+        } else {
+            BOUND.set(r);
+        }
+    }
+
+    /** {@code task}, run bound to {@code r} on whatever thread runs it. */
+    public static Runnable bindTo(final Random r, final Runnable task) {
+        return () -> {
+            try (Scope ignored = bind(r)) {
+                task.run();
+            }
+        };
+    }
+
+    /** {@code task}, run bound to {@code r} on whatever thread runs it. */
+    public static <T> Callable<T> bindTo(final Random r, final Callable<T> task) {
+        return () -> {
+            try (Scope ignored = bind(r)) {
+                return task.call();
+            }
+        };
+    }
+
+    /** {@code task}, run with the binding the calling thread has now, wherever it runs later. */
+    public static Runnable propagate(final Runnable task) {
+        return bindTo(BOUND.get(), task);
+    }
+
+    /** {@code task}, run with the binding the calling thread has now, wherever it runs later. */
+    public static <T> Callable<T> propagate(final Callable<T> task) {
+        return bindTo(BOUND.get(), task);
+    }
+
     public static int[] splitIntoRandomGroups(final int value, final int numGroups) {
         int[] groups = new int[numGroups];
+        final Random r = getRandom();
 
         for (int i = 0; i < value; i++) {
-            groups[getRandom().nextInt(numGroups)]++;
+            groups[r.nextInt(numGroups)]++;
         }
 
         return groups;
