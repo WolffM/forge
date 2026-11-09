@@ -81,6 +81,10 @@ public class ComputerUtilMana {
         cost = new ManaCostBeingPaid(cost);
         return payManaCost(cost, sa, ai, true, true, effect) != null;
     }
+    /** As above, with the mana abilities of {@code spent} out of reach: their mana is already counted. */
+    public static boolean canPayManaCost(ManaCostBeingPaid cost, final SpellAbility sa, final Player ai, final boolean effect, final Collection<Card> spent) {
+        return payManaCost(new ManaCostBeingPaid(cost), sa, ai, true, true, effect, spent) != null;
+    }
     public static boolean canPayManaCost(final SpellAbility sa, final Player ai, final int extraMana, final boolean effect) {
         return canPayManaCost(sa.getPayCosts(), sa, ai, extraMana, effect);
     }
@@ -771,6 +775,10 @@ public class ComputerUtilMana {
 
     // returns null if unpayable
     private static List<SpellAbility> payManaCost(final ManaCostBeingPaid cost, final SpellAbility sa, final Player ai, final boolean test, boolean checkPlayable, boolean effect) {
+        return payManaCost(cost, sa, ai, test, checkPlayable, effect, List.of());
+    }
+    private static List<SpellAbility> payManaCost(final ManaCostBeingPaid cost, final SpellAbility sa, final Player ai, final boolean test, boolean checkPlayable, boolean effect,
+            final Collection<Card> spent) {
         // caps can't change a test's result, and trials reset a half-paid filter cost or an offering or emerge choice
         final Map<Card, Integer> caps = test || cost.isPaid() || sa.isManaAbility() || sa.isOffering() || sa.isEmerge()
                 ? Collections.emptyMap() : counterSources(ai);
@@ -779,25 +787,25 @@ public class ComputerUtilMana {
             final Map<Card, Integer> full = new HashMap<>(caps);
             caps.replaceAll((c, n) -> 0);
             // usually the other sources pay it all
-            if (payManaCost(new ManaCostBeingPaid(cost), sa, ai, true, checkPlayable, effect, caps, true) == null) {
+            if (payManaCost(new ManaCostBeingPaid(cost), sa, ai, true, checkPlayable, effect, caps, true, spent) == null) {
                 caps.putAll(full);
-                if (payManaCost(new ManaCostBeingPaid(cost), sa, ai, true, checkPlayable, effect, caps, true) != null) {
+                if (payManaCost(new ManaCostBeingPaid(cost), sa, ai, true, checkPlayable, effect, caps, true, spent) != null) {
                     for (final Map.Entry<Card, Integer> source : caps.entrySet()) {
                         final int max = source.getValue();
                         int cap = 0;
                         source.setValue(cap);
-                        while (cap < max && payManaCost(new ManaCostBeingPaid(cost), sa, ai, true, checkPlayable, effect, caps, true) == null) {
+                        while (cap < max && payManaCost(new ManaCostBeingPaid(cost), sa, ai, true, checkPlayable, effect, caps, true, spent) == null) {
                             source.setValue(++cap);
                         }
                     }
                 }
             }
         }
-        return payManaCost(cost, sa, ai, test, checkPlayable, effect, caps, false);
+        return payManaCost(cost, sa, ai, test, checkPlayable, effect, caps, false, spent);
     }
 
     private static List<SpellAbility> payManaCost(final ManaCostBeingPaid cost, final SpellAbility sa, final Player ai, final boolean test,
-            boolean checkPlayable, boolean effect, final Map<Card, Integer> counterXCaps, final boolean trial) {
+            boolean checkPlayable, boolean effect, final Map<Card, Integer> counterXCaps, final boolean trial, final Collection<Card> spent) {
         if ((sa.isOffering() && sa.getSacrificedAsOffering() == null) || (sa.isEmerge() && sa.getSacrificedAsEmerge() == null)) {
             // nothing was chosen
             return null;
@@ -844,6 +852,9 @@ public class ComputerUtilMana {
         boolean purePhyrexian = cost.containsOnlyPhyrexianMana();
         boolean hasConverge = sa.getHostCard().hasConverge();
         Multimap<ManaCostShard, SpellAbility> sourcesForShards = getSourcesForShards(cost, sa, ai, test, checkPlayable, hasConverge);
+        if (sourcesForShards != null) {
+            sourcesForShards.values().removeIf(m -> spent.contains(m.getHostCard()));
+        }
         // Every mana ability this payment looks at is left producing what it produced before.
         // canPayShardWithSpellAbility writes a candidate's express choice before the candidate can
         // still be turned down (Black Lotus's AILogic, a sacrifice or tap already spoken for), and a
