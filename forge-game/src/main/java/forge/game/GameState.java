@@ -476,39 +476,44 @@ public class GameState {
      * remembering what the text cannot name (a spell, a last-known copy).
      */
     private static String effectLine(final Card eff) {
-        if (eff.isToken() || eff.getPaperCard() != null || eff.getGamePieceType() != GamePieceType.EFFECT) return null;
+        return effectLine(eff, new ArrayList<>());
+    }
+
+    /** {@link #effectLine(Card)}, adding to {@code why} what made it null, for {@link #unwritten} to name. */
+    private static String effectLine(final Card eff, final List<String> why) {
+        if (eff.isToken() || eff.getPaperCard() != null || eff.getGamePieceType() != GamePieceType.EFFECT) return whyNull(why, "not an effect card");
         final SpellAbility sa = eff.getEffectSourceAbility();
-        if (sa == null || sa.getApi() != ApiType.Effect || sa.hasParam("ImprintOnHost")) return null;
+        if (sa == null || sa.getApi() != ApiType.Effect || sa.hasParam("ImprintOnHost")) return whyNull(why, "not made by an Effect ability");
         final Game game = eff.getGame();
         final List<String> until = untilPlaces(eff);
-        if (until == null) return null;
+        if (until == null) return whyNull(why, "its end is not found");
         final Card host = game.getCardState(sa.getHostCard(), null);
-        if (!writtenWithId(host)) return null;
+        if (!writtenWithId(host)) return whyNull(why, "its host is not written");
         final List<SpellAbility> abilities = sourceAbilities(host);
         int at = -1;
         for (int i = 0; i < abilities.size() && at < 0; i++) {
             final SpellAbility a = abilities.get(i);
-            if (a.getApi() == ApiType.Effect && a.getMapParams().equals(sa.getMapParams()) && a.getSVars().equals(sa.getSVars())) at = i;
+            if (a.getApi() == ApiType.Effect && sameAbility(a, sa, true)) at = i;
         }
-        if (at < 0) return null;
+        if (at < 0) return whyNull(why, "its ability is not its host's");
         if (!eff.getSVars().equals(sa.getSVars()) || !eff.getCounters().isEmpty()
-                || !eff.getChangedTextColorWords().isEmpty() || !eff.getChangedTextTypeWords().isEmpty()) return null;
+                || !eff.getChangedTextColorWords().isEmpty() || !eff.getChangedTextTypeWords().isEmpty()) return whyNull(why, "it changed since it was made");
         final List<String> remembered = new ArrayList<>();
         for (Object o : eff.getRemembered()) {
             if (o instanceof Card c && writtenWithId(c)) remembered.add("c" + c.getId());
             else if (o instanceof Player p) remembered.add("P" + game.getPlayers().indexOf(p));
             else if (o instanceof Integer i) remembered.add("i" + i);
             else if (o instanceof String str) remembered.add("s" + base64(str));
-            else return null;
+            else return whyNull(why, "it remembers " + (o instanceof Card ? "an unwritten card" : o == null ? "null" : o.getClass().getSimpleName()));
         }
         final List<String> imprinted = new ArrayList<>();
         for (Card c : eff.getImprintedCards()) {
-            if (!writtenWithId(c)) return null;
+            if (!writtenWithId(c)) return whyNull(why, "it imprints an unwritten card");
             imprinted.add(String.valueOf(c.getId()));
         }
         final List<String> chosenCards = new ArrayList<>();
         for (Card c : eff.getChosenCards()) {
-            if (!writtenWithId(c)) return null;
+            if (!writtenWithId(c)) return whyNull(why, "it chose an unwritten card");
             chosenCards.add(String.valueOf(c.getId()));
         }
         final List<String> named = new ArrayList<>();
@@ -612,7 +617,7 @@ public class GameState {
         int at = -1;
         for (int i = 0; i < abilities.size() && at < 0; i++) {
             final SpellAbility a = abilities.get(i);
-            if (a.getApi() == r.sa().getApi() && a.getMapParams().equals(r.sa().getMapParams())) at = i;
+            if (a.getApi() == r.sa().getApi() && sameAbility(a, r.sa(), false)) at = i;
         }
         if (at < 0) return null;
         final List<String> moved = new ArrayList<>();
@@ -797,10 +802,12 @@ public class GameState {
                     if (!CARRIED_EFFECTS.contains(managed) && !byStatics) kinds.add("effect:" + managed);
                 } else if (c instanceof DetachedCardEffect) {
                     kinds.add("detached-effect");
-                } else if (!c.isToken() && c.getPaperCard() == null && effectLine(c) == null) {
-                    kinds.add(c.isEmblem() ? "emblem" : "effect");
-                } else if (c.isToken() && !new TokenInfo(c).hasScript() && tokenCopyParams(c) == null && hasAbilitiesBeyondKeywords(c)) {
-                    kinds.add("token");
+                } else if (!c.isToken() && c.getPaperCard() == null) {
+                    final List<String> why = new ArrayList<>();
+                    if (effectLine(c, why) == null) kinds.add((c.isEmblem() ? "emblem" : "effect") + named(c.getEffectSource() != null ? c.getEffectSource() : c, why));
+                } else if (c.isToken() && !new TokenInfo(c).hasScript() && hasAbilitiesBeyondKeywords(c)) {
+                    final List<String> why = new ArrayList<>();
+                    if (tokenCopyParams(c, why) == null) kinds.add("token" + named(c, why));
                 }
                 if (zone == ZoneType.Battlefield) {
                     for (long ts : c.getTempControllers().keySet()) {
@@ -816,6 +823,43 @@ public class GameState {
         for (Trigger t : th.getPlayerDefinedDelayedTriggers().values()) if (delayedTriggerLine(t, "P0") == null) kinds.add("delayed-trigger");
         kinds.addAll(unwrittenCommands(game));
         return new ArrayList<>(kinds);
+    }
+
+    /**
+     * Whether {@code live}, an ability as the game ran it, is {@code card}'s ability as the card holds it:
+     * the same parameters (and SVars, when {@code svars}). A Charm runs a copy of each mode it chose,
+     * given its order ({@code CharmOrder}) and, when it had none, a stack description
+     * ({@code CharmEffect.chainAbilities}); those two are the copy's own and are not compared.
+     */
+    private static boolean sameAbility(final SpellAbility card, final SpellAbility live, final boolean svars) {
+        return asCardHolds(card.getMapParams(), live.getMapParams()).equals(asCardHolds(live.getMapParams(), card.getMapParams()))
+                && (!svars || withoutCharmOrder(card.getSVars()).equals(withoutCharmOrder(live.getSVars())));
+    }
+
+    /** {@code params} without a Charm's added {@code StackDescription$ SpellDescription} that {@code other} lacks. */
+    private static Map<String, String> asCardHolds(final Map<String, String> params, final Map<String, String> other) {
+        if (!"SpellDescription".equals(params.get("StackDescription")) || other.containsKey("StackDescription")) return params;
+        final Map<String, String> out = new HashMap<>(params);
+        out.remove("StackDescription");
+        return out;
+    }
+
+    private static Map<String, String> withoutCharmOrder(final Map<String, String> svars) {
+        if (!svars.containsKey("CharmOrder")) return svars;
+        final Map<String, String> out = new HashMap<>(svars);
+        out.remove("CharmOrder");
+        return out;
+    }
+
+    /** Null, once {@code reason} is added to {@code why}: a writer's way of saying why it wrote nothing. */
+    private static String whyNull(final List<String> why, final String reason) {
+        why.add(reason);
+        return null;
+    }
+
+    /** A lossy kind's card, and why it was not written: {@code (Season of the Bold: its end is not found)}. */
+    private static String named(final Card c, final List<String> why) {
+        return "(" + c.getName() + (why.isEmpty() ? "" : ": " + String.join(", ", why)) + ")";
     }
 
     /**
@@ -848,12 +892,19 @@ public class GameState {
      * printed card's), a face-down or transformed one, a merged one.
      */
     static String tokenCopyParams(final Card c) {
+        return tokenCopyParams(c, new ArrayList<>());
+    }
+
+    /** {@link #tokenCopyParams(Card)}, adding to {@code why} what made it null, for {@link #unwritten} to name. */
+    private static String tokenCopyParams(final Card c, final List<String> why) {
         final IPaperCard paper = c.getPaperCard();
-        if (!c.isToken() || c.getCopiedPermanent() == null || paper == null || c.isFaceDown() || c.isTransformed() || c.hasMergedCard()) return null;
-        if (!c.getName().equals(paper.getName())) return null;
+        if (!c.isToken() || c.getCopiedPermanent() == null || paper == null) return whyNull(why, "not a copy of a card");
+        if (c.isFaceDown() || c.isTransformed() || c.hasMergedCard()) return whyNull(why, "face down, transformed or merged");
+        if (!c.getName().equals(paper.getName())) return whyNull(why, "named " + c.getName() + ", copied from " + paper.getName());
         final SpellAbility sa = c.getTokenSpawningAbility();
-        if (sa == null || sa.getApi() != ApiType.CopyPermanent) return null;
-        for (String p : COPY_EXCEPTIONS) if (sa.hasParam(p) && !COPY_CARRIED.contains(p)) return null;
+        if (sa == null) return whyNull(why, "no ability made it");
+        if (sa.getApi() != ApiType.CopyPermanent) return whyNull(why, "made by " + sa.getApi());
+        for (String p : COPY_EXCEPTIONS) if (sa.hasParam(p) && !COPY_CARRIED.contains(p)) return whyNull(why, "its copy sets " + p);
         final CardState st = c.getState(CardStateName.Original);
         final List<String> parts = new ArrayList<>();
         if (sa.hasParam("SetPower")) parts.add("SetPower$ " + st.getBasePower());
