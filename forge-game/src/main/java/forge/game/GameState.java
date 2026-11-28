@@ -107,6 +107,9 @@ public class GameState {
     private final Map<String, String> abilityString = new HashMap<>();
 
     private final Set<Card> cardsReferencedByID = new HashSet<>();
+    /** Every card this text made, and those its lines call {@code SummonSick}: what {@link #applyGameOnThread} puts back last. */
+    private final List<Card> madeCards = new ArrayList<>();
+    private final Set<Card> sickCards = new HashSet<>();
     /** The timestamps of the game's static effects as it is written: a control effect with one of them is a static's. */
     private final Set<Long> staticTimestamps = new HashSet<>();
     private final Set<Card> cardsWithoutETBTrigs = new HashSet<>();
@@ -1366,6 +1369,8 @@ public class GameState {
     }
 
     protected void applyGameOnThread(final Game game) {
+        madeCards.clear();
+        sickCards.clear();
         if (game.getPlayers().size() != playerStates.size()) {
             throw new RuntimeException("Non-matching number of players, (" +
                 game.getPlayers().size() + " vs. " + playerStates.size() + ")");
@@ -1452,6 +1457,11 @@ public class GameState {
 
         game.getAction().checkStateEffects(true); //ensure state based effects and triggers are updated
 
+        // Arriving on a battlefield marks a card sick (PlayerZoneBattlefield.add), and putting control back
+        // moves a stolen card between battlefields after its line set its sickness, by a resolved effect or
+        // a static (Control Magic's) re-applying here: each card this text made is as sick as its line says.
+        for (Card c : madeCards) if (c.isInPlay()) c.setSickness(!removeSummoningSickness && sickCards.contains(c));
+
         // prevent interactions with objects from old state
         game.copyLastState();
 
@@ -1528,11 +1538,7 @@ public class GameState {
                     forge.game.ability.effects.ControlGainEffect.restoreConditionalControl(c, lastGained, Arrays.asList(value.substring(0, at).split("\\+")), source);
                 }
             }
-            // Arriving on its controller's battlefield marks a card sick (PlayerZoneBattlefield.add); the
-            // text has already said whether it is, as it was when written.
-            final boolean sick = c.isFirstTurnControlled();
             game.getAction().controllerChangeZoneCorrection(c);
-            c.setSickness(sick);
         }
     }
 
@@ -2182,6 +2188,7 @@ public class GameState {
                 }
             }
             c.setSickness(false);
+            madeCards.add(c);
 
             for (final String info : cardinfo) {
                 if (info.startsWith("Tapped")) {
@@ -2203,6 +2210,7 @@ public class GameState {
                     applyCountersToGameEntity(c, info.substring(info.indexOf(':') + 1));
                 } else if (info.startsWith("SummonSick")) {
                     c.setSickness(true);
+                    sickCards.add(c);
                 } else if (info.startsWith("FaceDown")) {
                     c.turnFaceDown(true);
                     if (info.endsWith("Manifested")) {
