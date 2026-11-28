@@ -1528,7 +1528,11 @@ public class GameState {
                     forge.game.ability.effects.ControlGainEffect.restoreConditionalControl(c, lastGained, Arrays.asList(value.substring(0, at).split("\\+")), source);
                 }
             }
+            // Arriving on its controller's battlefield marks a card sick (PlayerZoneBattlefield.add); the
+            // text has already said whether it is, as it was when written.
+            final boolean sick = c.isFirstTurnControlled();
             game.getAction().controllerChangeZoneCorrection(c);
+            c.setSickness(sick);
         }
     }
 
