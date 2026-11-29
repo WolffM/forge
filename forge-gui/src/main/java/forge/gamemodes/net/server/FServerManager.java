@@ -238,6 +238,17 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
         return isHosting;
     }
 
+    /**
+     * The port this server listens on: the one {@link #startServer} was given, or — when that was
+     * 0, "any free port" — the one the kernel chose inside the bind. A caller that wants any free
+     * port passes 0 and reads it here, instead of probing with a {@code ServerSocket} and binding
+     * the number afterwards: that leaves a window in which anything else on the machine can take
+     * the port, and on a host running several Forge servers something does.
+     */
+    public int getPort() {
+        return port;
+    }
+
     @Override
     public boolean hosts(final Game game) {
         return hosting(game) == this;
