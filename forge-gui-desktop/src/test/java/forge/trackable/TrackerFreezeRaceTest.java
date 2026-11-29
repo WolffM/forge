@@ -1,7 +1,7 @@
 package forge.trackable;
 
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.testng.Assert;
@@ -44,17 +44,15 @@ public class TrackerFreezeRaceTest {
     @Test(timeOut = 120_000)
     public void aReplayBesideAForeignClearNeverReadsANullChange() throws Exception {
         final AtomicReference<Throwable> died = new AtomicReference<>();
-        final CyclicBarrier both = new CyclicBarrier(2);
-        final CountDownLatch done = new CountDownLatch(1);
         final Tracker tracker = new Tracker();
         final Probe probe = new Probe(1, tracker);
+        final AtomicBoolean stop = new AtomicBoolean();
 
         // The look-ahead: freeze, queue, clearDelayed, unfreeze — GameActionUtil.getAlternativeCosts'
-        // own sequence (CR 601.3e), run off the game thread.
+        // own sequence (CR 601.3e), run off the game thread, over and over beside the replay below.
         final Thread lookAhead = new Thread(() -> {
             try {
-                for (int round = 0; round < ROUNDS; round++) {
-                    both.await();
+                while (!stop.get()) {
                     tracker.freeze();
                     for (int i = 0; i < QUEUED; i++) {
                         tracker.addDelayedPropChange(probe, TrackableProperty.Name, "look-" + i);
@@ -64,20 +62,17 @@ public class TrackerFreezeRaceTest {
                 }
             } catch (final Throwable t) {
                 died.compareAndSet(null, t);
-            } finally {
-                done.countDown();
             }
         }, "look-ahead");
         lookAhead.setDaemon(true);
         lookAhead.start();
 
         try {
-            for (int round = 0; round < ROUNDS; round++) {
+            for (int round = 0; round < ROUNDS && died.get() == null; round++) {
                 tracker.freeze();
                 for (int i = 0; i < QUEUED; i++) {
                     tracker.addDelayedPropChange(probe, TrackableProperty.Name, "game-" + i);
                 }
-                both.await();
                 tracker.unfreeze();
                 tracker.clearDelayed();
             }
@@ -85,7 +80,8 @@ public class TrackerFreezeRaceTest {
             died.compareAndSet(null, t);
         }
 
-        done.await();
+        stop.set(true);
+        lookAhead.join(30_000);
         if (died.get() != null) {
             Assert.fail("the tracker's ledger broke under a second thread: " + died.get(), died.get());
         }
