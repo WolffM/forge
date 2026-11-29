@@ -862,7 +862,9 @@ public class ComputerUtilMana {
         boolean hasConverge = sa.getHostCard().hasConverge();
         Multimap<ManaCostShard, SpellAbility> sourcesForShards = getSourcesForShards(cost, sa, ai, test, checkPlayable, hasConverge);
         if (sourcesForShards != null) {
-            sourcesForShards.values().removeIf(m -> spent.contains(m.getHostCard()));
+            // The permanent an emerge or offering sacrifices pays nothing else (a real cast marks it used to pay; a test does not).
+            final Card fodder = sa.isEmerge() ? sa.getSacrificedAsEmerge() : sa.isOffering() ? sa.getSacrificedAsOffering() : null;
+            sourcesForShards.values().removeIf(m -> spent.contains(m.getHostCard()) || (fodder != null && m.getHostCard().equals(fodder)));
         }
         // Every mana ability this payment looks at is left producing what it produced before.
         // canPayShardWithSpellAbility writes a candidate's express choice before the candidate can

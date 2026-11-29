@@ -242,10 +242,10 @@ public class CostAdjustment {
         }
 
         if (sa.isSpell() && sa.isOffering()) {
-            adjustCostByOffering(cost, sa);
+            adjustCostByOffering(cost, sa, test);
         }
         if (sa.isSpell() && sa.isEmerge() && sa.getKeyword() instanceof Emerge emerge) {
-            adjustCostByEmerge(cost, sa, emerge);
+            adjustCostByEmerge(cost, sa, emerge, test);
         }
 
         // Set cost (only used by Trinisphere) is applied last
@@ -377,7 +377,7 @@ public class CostAdjustment {
         }
     }
 
-    private static void adjustCostByOffering(final ManaCostBeingPaid cost, final SpellAbility sa) {
+    private static void adjustCostByOffering(final ManaCostBeingPaid cost, final SpellAbility sa, final boolean test) {
         String offeringType = "";
         for (KeywordInterface inst : sa.getHostCard().getKeywords(Keyword.OFFERING)) {
             final String kw = inst.getOriginal();
@@ -398,10 +398,10 @@ public class CostAdjustment {
         cost.subtractManaCost(toSac.getManaCost());
 
         sa.setSacrificedAsOffering(toSac);
-        toSac.setUsedToPay(true); //stop it from interfering with mana input
+        markUsedToPay(toSac, test);
     }
 
-    private static void adjustCostByEmerge(final ManaCostBeingPaid cost, final SpellAbility sa, final Emerge emerge) {
+    private static void adjustCostByEmerge(final ManaCostBeingPaid cost, final SpellAbility sa, final Emerge emerge, final boolean test) {
         String validStr = emerge.getValidType();
         Player p = sa.getActivatingPlayer();
         CardCollectionView canEmerge = CardLists.filter(p.getCardsIn(ZoneType.Battlefield),
@@ -418,7 +418,21 @@ public class CostAdjustment {
         cost.decreaseGenericMana(toSac.getCMC());
 
         sa.setSacrificedAsEmerge(toSac);
-        toSac.setUsedToPay(true); //stop it from interfering with mana input
+        markUsedToPay(toSac, test);
+    }
+
+    /**
+     * Stop the permanent a cast sacrifices from interfering with that cast's mana input. Only a real cast
+     * marks it, and the cast's own payment unmarks it (PlaySpellAbility, CostPayment): a prediction
+     * (test, ComputerUtilMana.calculateManaCost) has no payment to unmark it, and a marked permanent can
+     * activate nothing (SpellAbilityRestriction.canPlay), so pricing Crabomination's emerge in hand left a
+     * Talisman of Resilience on the battlefield that could not tap for mana. The predicting payer leaves
+     * the permanent out of its sources itself (ComputerUtilMana.payManaCost).
+     */
+    private static void markUsedToPay(final Card toSac, final boolean test) {
+        if (!test) {
+            toSac.setUsedToPay(true);
+        }
     }
     /**
      * Applies applyRaiseCostAbility ability.
