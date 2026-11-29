@@ -1769,11 +1769,12 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
             } else if (cachedActionableCards != null) {
                 // Reuse the priority-time scan; recompute if neither APINA nor highlights triggered it.
                 actionable.addAll(cachedActionableCards);
-            } else {
+            } else if (walksHere("the actionable highlights")) {
                 final AvailableActions.Scan scan = AvailableActions.scan(getPlayer(), computeAvailableActionsBudgetMs(getPlayer()));
                 actionableScan = scan;
                 actionable.addAll(scan.actionable());
             }
+            // Off the game thread with no scan to reuse, nothing is highlighted: see walksHere.
         }
 
         final List<CardView> weighted = Lists.newArrayList(actionable);
@@ -3049,7 +3050,7 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
         if (!canUndoLastAction() || !getGame().getStack().undo()) {
             return false;
         }
-        afterUndo();
+        afterUndo(null);
         return true;
     }
 
@@ -3061,15 +3062,21 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
         if (!canUndoLastAction() || !host.isTapped() || !getGame().getStack().undo(host)) {
             return false;
         }
-        afterUndo();
+        afterUndo(host);
         return true;
     }
 
-    private void afterUndo() {
-        // The cache was computed when priority returned after the action, so it still
-        // sees the undone state (a land tapped for mana stays unoffered). Drop it so the
-        // re-shown prompt rescans the board as the undo left it.
-        cachedActionableCards = null;
+    private void afterUndo(final Card undone) {
+        // The cache was computed when priority returned after the action, so it still sees the
+        // undone state (a land tapped for mana stays unoffered). The permanent the undo untapped is
+        // a mana source again, so put it back and keep the rest: the re-shown prompt below runs on
+        // the thread that received the click, where a rescan is not ours to run ({@link #walksHere}),
+        // and the next priority walks the board as the undo left it.
+        if (cachedActionableCards != null && undone != null) {
+            final Set<CardView> widened = Sets.newHashSet(cachedActionableCards);
+            widened.add(undone.getView());
+            cachedActionableCards = widened;
+        }
         actionableScan = null;
         // Re-show the open input, which offers the board as the undo left it.
         final Input currentInput = inputQueue.getInput();
@@ -4309,13 +4316,45 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
         }
     }
 
-    /** This sweep mutates the game graph, so it runs only when a preference that reads its result changes.
-     *  Otherwise the value computed when the prompt was built still stands. */
+    /** This sweep mutates the game graph, so it runs only when a preference that reads its result changes,
+     *  and only on the game thread ({@link #walksHere}) — a yield preference arrives on the thread that
+     *  received it, which is not gated against the game thread at all ({@code GameServerHandler.ACTS}
+     *  does not list it). Otherwise the value computed when the prompt was built still stands. */
     private void refreshAvailableActionsForPrompt() {
         if (yieldController.isYieldActive() || !needsAvailableActions()) return;
         if (!(inputProxy.getInput() instanceof InputPassPriority)) return;
+        if (!walksHere("the available-actions sweep")) return;
         long timeoutMs = computeAvailableActionsBudgetMs(getPlayer());
         getPlayer().getView().setHasAvailableActions(AvailableActions.compute(getPlayer(), timeoutMs));
+    }
+
+    /**
+     * Whether {@link AvailableActions}' walk may run on this thread. It may not run anywhere but the
+     * game thread: it tests every card with {@code getAllPossibleAbilities}, whose CR 601.3e
+     * look-ahead ({@code GameActionUtil.getAlternativeCosts}) rewrites layer state through
+     * {@code checkStaticAbilities} and, around it, freezes the game's tracker and
+     * {@code clearDelayed()}s what the game thread had queued there — which killed two production
+     * games on 2026-11-29 with {@code NullPointerException ... "change" is null} at
+     * {@code Tracker.unfreeze} (see {@link forge.trackable.Tracker}). It also swaps in the AI
+     * controller for the walk, which from another thread lets the AI act for the seat. The walk's own
+     * contract says the same ({@code AvailableActions.scan}: "on the game thread, so a reader
+     * elsewhere never has to run the AI controller swap itself"), and
+     * {@link forge.gamemodes.match.input.InputPayMana#getAllManaAbilities} already restricts the
+     * payment highlights for the same reason. A caller that asks from elsewhere keeps what the last
+     * walk on the game thread left, and the refusal is logged once per thread rather than silently.
+     */
+    private final Set<String> walkRefused = Sets.newConcurrentHashSet();
+    private boolean walksHere(final String what) {
+        if (ThreadUtil.isGameThread()) {
+            return true;
+        }
+        final String who = Thread.currentThread().getName();
+        if (walkRefused.add(who + '/' + what)) {
+            netLog.warn("AvailableActions: {} asked for a walk on {}, which is not the game thread; keeping the last one", what, who);
+            System.err.println("[tracker] AvailableActions: " + what + " asked for a walk on " + who
+                    + ", which is not the game thread; keeping the last one");
+        }
+        return false;
     }
 
     /** True if yield consumer needs the synced wire field. */
