@@ -67,8 +67,9 @@ public class FServerPortTest {
             final FServerManager server = new FServerManager();
             try {
                 server.startServer(port, LOOPBACK);
-            } catch (final RuntimeException | Error expected) {
-                // A port already held is exactly the race this test is about.
+            } catch (final Throwable expected) {
+                // A port already held is exactly the race this test is about. Throwable, not
+                // RuntimeException: Netty rethrows the original checked BindException unchanged.
             }
             Assert.assertFalse(server.isHosting(), "a server that could not bind is not hosting");
             final long until = System.currentTimeMillis() + 20_000;

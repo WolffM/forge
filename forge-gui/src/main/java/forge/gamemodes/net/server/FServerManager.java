@@ -332,7 +332,15 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
 
             // Bind and start to accept incoming connections.
             final InetSocketAddress at = bindAddress == null ? new InetSocketAddress(port) : new InetSocketAddress(bindAddress, port);
-            final ChannelFuture ch = b.bind(at).sync().channel().closeFuture();
+            final Channel channel = b.bind(at).sync().channel();
+            // Port 0 means "any free port", and the kernel picks it inside this bind — there is no
+            // window for anything else on the machine to take it, unlike probing with a ServerSocket
+            // and binding the number it reported afterwards. Record what it picked, because the
+            // caller asked for 0 and reads the real one back from getPort().
+            if (channel.localAddress() instanceof InetSocketAddress bound) {
+                this.port = bound.getPort();
+            }
+            final ChannelFuture ch = channel.closeFuture();
             new Thread(() -> {
                 try {
                     ch.sync();
@@ -351,7 +359,41 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
             HostingServer.add(this);
         } catch (final InterruptedException e) {
             netLog.error(e, "Server start interrupted");
+            releaseEventLoops();
+        } catch (final Throwable t) {
+            // A bind onto a port something else holds throws out of b.bind().sync(), and Netty
+            // rethrows the original checked BindException unchanged — so it never reached the catch
+            // above. Nothing has set isHosting yet, and stopServer() returns early while that is
+            // false, so without this the two event loop groups made before the bind outlive the
+            // attempt (a caller that retries on another port leaked a pair per try). The caller
+            // still sees its own exception, unwrapped.
+            releaseEventLoops();
+            sneakyThrow(t);
         }
+    }
+
+    /**
+     * Gives back the event loop groups of an attempt that never started hosting. {@link #stopServer}
+     * cannot: it returns early while {@code isHosting} is false, which is the only state a failed
+     * {@link #startServer} leaves behind.
+     */
+    private void releaseEventLoops() {
+        final EventLoopGroup boss = bossGroup;
+        final EventLoopGroup worker = workerGroup;
+        bossGroup = null;
+        workerGroup = null;
+        if (boss != null) {
+            boss.shutdownGracefully(0, 2, TimeUnit.SECONDS);
+        }
+        if (worker != null) {
+            worker.shutdownGracefully(0, 2, TimeUnit.SECONDS);
+        }
+    }
+
+    /** Rethrows {@code t} as it was, checked or not, the way Netty's own {@code sync()} does. */
+    @SuppressWarnings("unchecked")
+    private static <T extends Throwable> void sneakyThrow(final Throwable t) throws T {
+        throw (T) t;
     }
 
     private boolean callUPnPDialog() {
