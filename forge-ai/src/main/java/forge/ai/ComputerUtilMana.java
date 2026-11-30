@@ -72,6 +72,10 @@ public class ComputerUtilMana {
     public static boolean payManaCost(ManaCostBeingPaid cost, final SpellAbility sa, final Player ai, final boolean effect) {
         return payManaCost(cost, sa, ai, false, true, effect) != null;
     }
+    /** As above, with the mana abilities of {@code spent} out of reach. */
+    public static boolean payManaCost(ManaCostBeingPaid cost, final SpellAbility sa, final Player ai, final boolean effect, final Collection<Card> spent) {
+        return payManaCost(cost, sa, ai, false, true, effect, spent) != null;
+    }
     public static boolean payManaCost(final Cost cost, final Player ai, final SpellAbility sa, final boolean effect) {
         return payManaCost(cost, sa, ai, false, 0, true, effect);
     }

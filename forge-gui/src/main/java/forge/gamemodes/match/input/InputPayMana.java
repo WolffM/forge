@@ -2,6 +2,7 @@ package forge.gamemodes.match.input;
 
 import com.google.common.collect.Lists;
 import forge.ai.ComputerUtilMana;
+import forge.ai.HandSparingPayment;
 import forge.ai.PlayerControllerAi;
 import forge.card.ColorSet;
 import forge.card.MagicColor;
@@ -399,8 +400,8 @@ public abstract class InputPayMana extends InputSyncronizedBase {
     protected void onOk() {
         if (supportAutoPay() && !locked) { //prevent AI taking over from double-clicking Auto
             locked = true;
-            //use AI utility to automatically pay mana cost if possible
-            final Runnable proc = () -> ComputerUtilMana.payManaCost(manaCost, saPaidFor, player, effect);
+            //use AI utility to automatically pay mana cost if possible, sparing what the hand needs
+            final Runnable proc = () -> HandSparingPayment.pay(manaCost, saPaidFor, player, effect);
             //must run in game thread as certain payment actions can only be automated there
             game.getAction().invoke(() -> {
                 try {
@@ -476,7 +477,8 @@ public abstract class InputPayMana extends InputSyncronizedBase {
         Evaluator<CardCollection> proc = new Evaluator<>() {
             @Override
             public CardCollection evaluate() {
-                return ComputerUtilMana.getManaSourcesToPayCost(costCopy, saPaidFor, player, effect);
+                final CardCollection sparing = HandSparingPayment.better(manaCost, saPaidFor, player, effect);
+                return sparing != null ? sparing : ComputerUtilMana.getManaSourcesToPayCost(costCopy, saPaidFor, player, effect);
             }
         };
         runAsAi(proc);
