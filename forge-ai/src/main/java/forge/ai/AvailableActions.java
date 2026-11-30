@@ -251,7 +251,83 @@ public final class AvailableActions {
     }
 
     private static boolean canTake(SpellAbility sa, Player player) {
-        return canAfford(sa, player) && isTargetable(sa) && passesRestrictions(sa, player);
+        return (canAfford(sa, player) || canAffordWithReducingTarget(sa, player)) && isTargetable(sa) && passesRestrictions(sa, player);
+    }
+
+    /**
+     * A spell's targets are chosen before its total cost is determined (CR 601.2c, 601.2f), so a
+     * reduction that reads the target is part of what the spell can cost: Dire Downdraft, "This
+     * spell costs {1} less to cast if it targets an attacking or tapped creature" (a ReduceCost
+     * static's {@code ValidTarget}). {@link #canAfford} prices the spell with nothing targeted, where
+     * that reduction never applies ({@code CostAdjustment.checkRequirement}). So when such a static
+     * could apply, give the spell each target that earns a different set of them and ask again; the
+     * targets it had are put back. Only a spell the plain price refused gets here, and only one a
+     * {@code ValidTarget} reduction is written for, so the sweep pays for it rarely.
+     */
+    private static boolean canAffordWithReducingTarget(SpellAbility sa, Player player) {
+        if (!sa.isSpell() || (!sa.usesTargeting() && sa.getSubAbility() == null)) {
+            return false;
+        }
+        final List<StaticAbility> reductions = targetReductions(sa, player);
+        if (reductions.isEmpty()) {
+            return false;
+        }
+        int tries = TARGET_TRIES;
+        for (SpellAbility part = sa; part != null; part = part.getSubAbility()) {
+            if (!part.usesTargeting()) {
+                continue;
+            }
+            final TargetChoices before = part.getTargets();
+            final Set<Set<StaticAbility>> tried = new HashSet<>();
+            try {
+                for (GameEntity candidate : part.getTargetRestrictions().getAllCandidates(part)) {
+                    final Set<StaticAbility> earned = new HashSet<>();
+                    for (StaticAbility st : reductions) {
+                        final Card source = st.getHostCard();
+                        if (candidate.isValid(st.getParam("ValidTarget").split(","), source.getController(), source, part)) {
+                            earned.add(st);
+                        }
+                    }
+                    if (earned.isEmpty() || !tried.add(earned)) {
+                        continue;
+                    }
+                    if (--tries < 0) {
+                        return true;
+                    }
+                    part.resetTargets();
+                    part.getTargets().add(candidate);
+                    if (canAfford(sa, player)) {
+                        return true;
+                    }
+                }
+            } finally {
+                part.setTargets(before);
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The ReduceCost statics with a {@code ValidTarget} that could price {@code sa}, from where
+     * {@code CostAdjustment.adjust} reads them: the battlefield, the stack, the command zone and the
+     * spell's own card. An {@code UnlessValidTarget} one is left out: with nothing targeted it already
+     * applies.
+     */
+    private static List<StaticAbility> targetReductions(SpellAbility sa, Player player) {
+        final Card host = sa.getHostCard();
+        final List<Card> sources = new ArrayList<>(player.getGame().getCardsIn(Arrays.asList(ZoneType.Battlefield, ZoneType.Stack, ZoneType.Command)));
+        if (!sources.contains(host)) {
+            sources.add(host);
+        }
+        final List<StaticAbility> out = new ArrayList<>();
+        for (Card c : sources) {
+            for (StaticAbility st : c.getStaticAbilities()) {
+                if (st.checkMode(StaticAbilityMode.ReduceCost) && st.hasParam("ValidTarget") && !st.hasParam("UnlessValidTarget")) {
+                    out.add(st);
+                }
+            }
+        }
+        return out;
     }
 
     /** Candidates tried per ability before the answer is assumed (FP-safe, as a timeout is). */
