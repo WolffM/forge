@@ -36,6 +36,7 @@ import forge.game.spellability.SpellAbility;
 import forge.game.trigger.Trigger;
 import forge.game.trigger.TriggerHandler;
 import forge.game.zone.PlayerZone;
+import forge.game.zone.Zone;
 import forge.game.zone.ZoneType;
 import forge.item.IPaperCard;
 import forge.item.PaperCard;
@@ -98,6 +99,8 @@ public class GameState {
     private final Map<Card, List<String>> cardToMergedCards = new HashMap<>();
     private final Map<Card, List<String>> cardToNamedCard = new HashMap<>();
     private final Map<Card, String> cardToExiledWithId = new HashMap<>();
+    /** Each exiled card's {@code ExiledBy:} player, put on after its {@code ExiledWith:} link (handleRememberedEntities). */
+    private final Map<Card, Player> cardToExiledBy = new HashMap<>();
     private final Map<Card, Card> cardAttackMap = new HashMap<>();
     /** Each card's BaseController:, GainedControl: and ControlUntil: entries, in written order, put on by handleControlLayers. */
     private final Map<Card, List<String>> cardToControl = new HashMap<>();
@@ -253,7 +256,7 @@ public class GameState {
         cardsReferencedByID.clear();
         for (ZoneType zone : ZONES.keySet()) {
             for (Card card : game.getCardsIncludePhasingIn(zone)) {
-                if (card.getExiledWith() != null) {
+                if (writesExiledWith(game, card)) {
                     // Remember the ID of the card that exiled this card
                     cardsReferencedByID.add(card.getExiledWith());
                 }
@@ -935,6 +938,22 @@ public class GameState {
         return "P" + p.getGame().getPlayers().indexOf(p);
     }
 
+    /**
+     * Whether {@code c}'s {@code ExiledWith:} link is written: only while the card that exiled it is one this
+     * text writes, so the link names a card the restore makes. One that has left the game (Wishing Well's
+     * "exile it instead" Effect, gone once the spell leaves the stack; a token that died) can no longer be
+     * named by anything, so the link is inert: a restore that kept its id would name no card. The player who
+     * exiled it is written either way ({@code ExiledBy:}).
+     */
+    private static boolean writesExiledWith(final Game game, final Card c) {
+        final Card with = c.getExiledWith();
+        if (with == null) return false;
+        final Card live = game.getCardState(with, null);
+        if (live == null || live instanceof DetachedCardEffect) return false;
+        final Zone zone = live.getZone();
+        return zone != null && ZONES.containsKey(zone.getZoneType()) && (live.isToken() || live.getPaperCard() != null);
+    }
+
     private Player parsePlayerString(Game game, String str) {
         if (str.equalsIgnoreCase("HUMAN")) {
             return game.getPlayers().get(0);
@@ -1149,8 +1168,11 @@ public class GameState {
         }
 
         if (zoneType == ZoneType.Exile) {
-            if (c.getExiledWith() != null) {
+            if (writesExiledWith(c.getGame(), c)) {
                 newText.append("|ExiledWith:").append(c.getExiledWith().getId());
+            }
+            if (c.getExiledBy() != null) {
+                newText.append("|ExiledBy:").append(getPlayerString(c.getExiledBy()));
             }
             if (c.isFaceDown()) {
                 newText.append("|FaceDown"); // Exiled face down
@@ -1381,6 +1403,7 @@ public class GameState {
         cardToEnchantPlayerId.clear();
         cardToRememberedId.clear();
         cardToExiledWithId.clear();
+        cardToExiledBy.clear();
         cardToImprintedId.clear();
         markedDamage.clear();
         cardToChosenClrs.clear();
@@ -1659,6 +1682,9 @@ public class GameState {
                 c.setExiledBy(exiledWith.getController());
             }
         }
+        // Exiled by: the player, written whether or not the card that exiled it is still in the game. A state
+        // written before ExiledBy: keeps the exiler's controller, set above.
+        for (Entry<Card, Player> e : cardToExiledBy.entrySet()) e.getKey().setExiledBy(e.getValue());
     }
 
     private int parseTargetInScript(final String tgtDef) {
@@ -2307,6 +2333,8 @@ public class GameState {
                     cardToImprintedId.put(c, Arrays.asList(info.substring(info.indexOf(':') + 1).split(",")));
                 } else if (info.startsWith("ExiledWith:")) {
                     cardToExiledWithId.put(c, info.substring(info.indexOf(':') + 1));
+                } else if (info.startsWith("ExiledBy:")) {
+                    cardToExiledBy.put(c, parsePlayerString(player.getGame(), info.substring(info.indexOf(':') + 1)));
                 } else if (info.startsWith("Attacking")) {
                     if (info.contains(":")) {
                         int id = Integer.parseInt(info.substring(info.indexOf(':') + 1));
