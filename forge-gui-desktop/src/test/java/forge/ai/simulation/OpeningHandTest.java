@@ -57,9 +57,9 @@ public class OpeningHandTest extends AITest {
      * Runs the real mulligan service (London) for an AI that mulligans twice, then looks at the given hand.
      *
      * @return what the third question was: the cards in hand, how many it was told it still has to put back, and what
-     *         the AI answers for the five cards given
+     *         the AI answers for the cards given
      */
-    private String thirdLookAfterTwoMulligans(final String... five) {
+    private String thirdLookAfterTwoMulligans(final String... seven) {
         setUp(12, 12);
         final Game game = ai.getGame();
         final Player other = game.getPlayers().get(0);
@@ -80,7 +80,7 @@ public class OpeningHandTest extends AITest {
                     for (final Card c : new CardCollection(ai.getCardsIn(ZoneType.Hand))) {
                         game.getAction().moveToLibrary(c, null);
                     }
-                    hand(five);
+                    hand(seven);
                     third[0] = size + " cards, " + cardsToReturn + " to put back, keep="
                             + super.mulliganKeepHand(first, cardsToReturn);
                 }
@@ -100,17 +100,22 @@ public class OpeningHandTest extends AITest {
         return third[0];
     }
 
+    // This fork's London mulligan draws seven every time and puts the cards back once a hand is kept (cardtable's
+    // mulligan, decided before bottoming), so the third look holds seven cards with two still to go back, and the AI
+    // judges the best five of them. Upstream puts them back during the redraw and asks about five with none to go.
+
     @Test
     public void afterTwoLondonMulligansTheFiveCardsAreJudgedAsFive() {
-        // the two cards were put back while the hand was drawn: there is nothing left to put back
-        AssertJUnit.assertEquals("5 cards, 0 to put back, keep=false", thirdLookAfterTwoMulligans(
-                "Mountain", "Mountain", "Dissipate", "Spectral Flight", "Invisible Stalker"));
+        // no blue source among the seven, whichever two go back
+        AssertJUnit.assertEquals("7 cards, 2 to put back, keep=false", thirdLookAfterTwoMulligans(
+                "Mountain", "Mountain", "Plains", "Plains", "Dissipate", "Spectral Flight", "Invisible Stalker"));
     }
 
     @Test
     public void aGoodFiveCardHandIsStillKeptAfterTwoLondonMulligans() {
-        AssertJUnit.assertEquals("5 cards, 0 to put back, keep=true", thirdLookAfterTwoMulligans(
-                "Island", "Island", "Dissipate", "Spectral Flight", "Invisible Stalker"));
+        // the two Plains go back
+        AssertJUnit.assertEquals("7 cards, 2 to put back, keep=true", thirdLookAfterTwoMulligans(
+                "Island", "Island", "Plains", "Plains", "Dissipate", "Spectral Flight", "Invisible Stalker"));
     }
 
     // Card-Forge/forge#4209: spells that cost no mana are no reason to keep a hand without lands
