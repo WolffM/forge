@@ -457,6 +457,24 @@ public class AiReportScenarioTest extends AITest {
                 c -> c.plays(card) ? null : "AI did not play/activate " + card + c.why(card));
     }
 
+    /**
+     * Runs {@code check} with every random draw at 0, so every chance roll succeeds: for a scenario about something other than a
+     * coin the AI flips on the way (useRemovalNow). Both draw paths are pinned: next(bits), which Random's own methods use, and
+     * nextInt(), which a wrapper may call on what it wraps.
+     */
+    private static String withDiceAtZero(final java.util.function.Supplier<String> check) {
+        final java.util.Random previous = forge.util.MyRandom.getRandom();
+        forge.util.MyRandom.setRandom(new java.util.Random(0) {
+            @Override protected int next(final int bits) { return 0; }
+            @Override public int nextInt() { return 0; }
+        });
+        try {
+            return check.get();
+        } finally {
+            forge.util.MyRandom.setRandom(previous);
+        }
+    }
+
     private static Scenario noPlay(final String id, final String t, final Fid f, final String ph, final boolean aiTurn,
                                    final String card, final Setup s) {
         return new Scenario(id, t + " (should NOT play " + card + ")", f, ph, aiTurn, s,
@@ -1204,19 +1222,7 @@ public class AiReportScenarioTest extends AITest {
         // Grizzly Bears is held about a third of the time. The control pins every draw to 0 (the chance succeeds), or it is flaky.
         l.add(new Scenario("3994-killable", "control: a Lightning Bolt still goes at a creature it kills (should play Lightning Bolt)", Fid.EXACT, M1, true,
                 c -> { c.bf("Mountain", c.ai); c.hand("Lightning Bolt", c.ai); c.bf("Grizzly Bears", c.opp); },
-                c -> {
-                    final java.util.Random previous = forge.util.MyRandom.getRandom();
-                    // MyRandom wraps what it is given and draws only delegate.nextInt(): that is the one method to override (every
-                    // nextFloat/nextInt(bound)/nextDouble of the wrapper is computed from it), so 0 makes every chance roll succeed
-                    forge.util.MyRandom.setRandom(new java.util.Random(0) {
-                        @Override public int nextInt() { return 0; }
-                    });
-                    try {
-                        return c.plays("Lightning Bolt") ? null : "AI did not play/activate Lightning Bolt" + c.why("Lightning Bolt");
-                    } finally {
-                        forge.util.MyRandom.setRandom(previous);
-                    }
-                }));
+                c -> withDiceAtZero(() -> c.plays("Lightning Bolt") ? null : "AI did not play/activate Lightning Bolt" + c.why("Lightning Bolt"))));
         l.add(noPlay("13011", "Ephemerate does not blink a creature whose ETB trigger is disabled", Fid.EXACT, M1, true, "Ephemerate",
                 c -> { c.bf("Doorkeeper Thrull", c.opp); c.bf("Quantum Riddler", c.ai); c.bf("Plains", c.ai); c.hand("Ephemerate", c.ai); }));
         l.add(play("13011-protection", "Ephemerate still saves a creature from removal while ETB triggers are disabled", Fid.APPROX, M1, false, "Ephemerate",
@@ -3349,8 +3355,11 @@ public class AiReportScenarioTest extends AITest {
 
         // ---------------- #13111 review: what the AI can legally do now, not what an ability could do in general
         // 1. Fatal Push with no creature of mana value 2 or less cannot be cast usefully, so it is a fair price for Soul Spike
-        l.add(play("13111-soul-spike-push-without-target", "Soul Spike may exile Fatal Push when the only creature has mana value 6 (Push has nothing to kill)", Fid.APPROX, M1, false, "Soul Spike",
-                c -> { c.bf("Swamp", c.ai); c.hand("Soul Spike", c.ai); c.hand("Fatal Push", c.ai); c.hand("Sovereign's Bite", c.ai); c.bf("Craw Wurm", c.opp); }));
+        // Soul Spike's 4 damage at the Craw Wurm is a removal useRemovalNow casts at even odds (valueNow 0.5): what this scenario
+        // asks is whether Fatal Push is a fair price, so the dice are pinned, as for 3994-killable
+        l.add(new Scenario("13111-soul-spike-push-without-target", "Soul Spike may exile Fatal Push when the only creature has mana value 6 (Push has nothing to kill) (should play Soul Spike)", Fid.APPROX, M1, false,
+                c -> { c.bf("Swamp", c.ai); c.hand("Soul Spike", c.ai); c.hand("Fatal Push", c.ai); c.hand("Sovereign's Bite", c.ai); c.bf("Craw Wurm", c.opp); },
+                c -> withDiceAtZero(() -> c.plays("Soul Spike") ? null : "AI did not play/activate Soul Spike" + c.why("Soul Spike"))));
         l.add(noPlay("13111-soul-spike-push-has-target", "control: Soul Spike does not exile Fatal Push while a mana value 2 creature is there to kill", Fid.EXACT, M1, false, "Soul Spike",
                 c -> { c.bf("Swamp", c.ai); c.hand("Soul Spike", c.ai); c.hand("Fatal Push", c.ai); c.hand("Sovereign's Bite", c.ai); c.bf("Noble Hierarch", c.opp); }));
         // 2. Culling the Weak: the sacrifice is part of casting it, with the only creature gone it cannot be cast again
