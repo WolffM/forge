@@ -173,8 +173,7 @@ public class MagicStack /* extends MyObservable */ implements Iterable<SpellAbil
         return curResolving != null;
     }
     public final boolean isResolving(Card c) {
-        // GameState.applyToGame marks the stack resolving while it sets a board up, with nothing resolving
-        if (!isResolving() || curResolving == null) {
+        if (!isResolving()) {
             return false;
         }
         return c.equals(curResolving.getHostCard());
