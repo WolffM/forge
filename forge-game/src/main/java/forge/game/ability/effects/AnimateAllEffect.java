@@ -19,7 +19,7 @@ import forge.game.zone.ZoneType;
 
 public class AnimateAllEffect extends AnimateEffectBase {
     public static final String[] OPTIONAL_PARAMS = {
-        "Abilities", "Colors", "Defined", "Duration", "HiddenKeywords", "Keywords", "Power",
+        "Abilities", "Colors", "Defined", "HiddenKeywords", "Keywords", "Power",
         "RemoveTypes", "Replacements", "Toughness", "Triggers", "Types", "Zone", "sVars",
         "staticAbilities",
     };
