@@ -78,8 +78,19 @@ public class MyRandom {
         }
     };
 
-    /** Number of random draws made so far on the current thread's stream. Used by undo to detect that randomness was consumed. */
-    public static long callCount() { return random.get().callCount(); }
+    /** {@code r}, wrapped so its draws are counted ({@link #callCount}); the stream it draws is unchanged. */
+    public static Random counted(final Random r) {
+        return r instanceof CountingRandom ? r : new CountingRandom(r);
+    }
+
+    /**
+     * Number of draws made so far from the random this thread draws from ({@link #getRandom}): the bound game's own
+     * random inside a game, this thread's own stream outside. Undo reads it to detect that randomness was consumed. A
+     * random that was bound without {@link #counted} (a simulation's private stream) reports 0.
+     */
+    public static long callCount() {
+        return getRandom() instanceof CountingRandom c ? c.callCount() : 0;
+    }
 
     // Debug only (-Dforge.undo.debug=true): tally draws by thread and call site, to find who consumes randomness.
     private static final boolean TRACE = Boolean.getBoolean("forge.undo.debug");
@@ -144,7 +155,7 @@ public class MyRandom {
      * @param random the random
      */
     public static void setRandom(Random random) {
-        MyRandom.random.set(random instanceof CountingRandom ? (CountingRandom) random : new CountingRandom(random));
+        MyRandom.random.set((CountingRandom) counted(random));
     }
 
     /**
