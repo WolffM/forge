@@ -1728,9 +1728,10 @@ public abstract class SpellAbility extends CardTraitBase implements ISpellAbilit
             payCosts.refundPaidCost(hostCard);
             // The painland's own damage ("deals 1 damage to you") goes back with the mana.
             for (SpellAbility tail = this; tail != null; tail = tail.getSubAbility()) {
-                if (isSelfPain(tail)) {
+                final int pain = selfPain(tail);
+                if (pain >= 0) {
                     Player me = getActivatingPlayer();
-                    me.setLife(me.getLife() + Integer.parseInt(tail.getParam("NumDmg")), this);
+                    me.setLife(me.getLife() + pain, this);
                 }
             }
             return true;
@@ -1761,8 +1762,19 @@ public abstract class SpellAbility extends CardTraitBase implements ISpellAbilit
 
     /** A fixed amount of damage dealt to the activating player alone — a painland's sub-ability — which an undo gives back. */
     public static boolean isSelfPain(SpellAbility sa) {
-        return sa.getApi() == ApiType.DealDamage && "You".equals(sa.getParam("Defined")) && sa.hasParam("NumDmg")
-                && StringUtils.isNumeric(sa.getParam("NumDmg")) && !sa.hasParam("DamageSource") && sa.getSubAbility() == null;
+        return selfPain(sa) >= 0;
+    }
+
+    /**
+     * The damage {@link #isSelfPain} names, or -1 for any other part. Every param is read behind the DealDamage check:
+     * they are that effect's own params, not every ability's (CardScriptParamDeclarationTest).
+     */
+    private static int selfPain(SpellAbility sa) {
+        if (sa.getApi() == ApiType.DealDamage && "You".equals(sa.getParam("Defined")) && StringUtils.isNumeric(sa.getParam("NumDmg"))
+                && !sa.hasParam("DamageSource") && sa.getSubAbility() == null) {
+            return Integer.parseInt(sa.getParam("NumDmg"));
+        }
+        return -1;
     }
 
     public boolean isCastFromPlayEffect() {
