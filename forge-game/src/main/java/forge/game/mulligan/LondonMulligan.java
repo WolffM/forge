@@ -47,6 +47,12 @@ public class LondonMulligan extends AbstractMulligan {
         return tuckCardsAfter(timesMulliganed);
     }
 
+    /** All of them: this hand's cards go to the bottom only once it is kept (see keep()). */
+    @Override
+    public int cardsToBottomIfKept() {
+        return tuckCardsDuringMulligan();
+    }
+
     /** The cards a kept hand puts on the bottom after {@code mulligans} mulligans: one each, the first free if it is. */
     private int tuckCardsAfter(int mulligans) {
         if (mulligans == 0) {
