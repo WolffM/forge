@@ -1,16 +1,23 @@
 package forge.ai;
 
+import com.google.common.collect.TreeBasedTable;
+import forge.card.MagicColor;
+import forge.card.mana.ManaAtom;
 import forge.card.mana.ManaCost;
 import forge.game.GameEntity;
 import forge.game.ability.ApiType;
 import forge.game.card.Card;
+import forge.game.card.CardCollection;
 import forge.game.card.CardCopyService;
 import forge.game.card.CardLists;
 import forge.game.card.CardView;
 import forge.game.cost.Cost;
+import forge.game.cost.CostExile;
 import forge.game.cost.CostPart;
 import forge.game.cost.CostPartMana;
+import forge.game.cost.CostPartWithList;
 import forge.game.cost.CostPayLife;
+import forge.game.cost.CostSacrifice;
 import forge.game.cost.CostTap;
 import forge.game.mana.ManaConversionMatrix;
 import forge.game.mana.ManaCostBeingPaid;
@@ -476,7 +483,8 @@ public final class AvailableActions {
             if (ComputerUtilMana.canPayManaCost(sa, player, 0, false)) {
                 return true;
             }
-            return canAffordWithManaRocks(sa, player) || canAffordWithLife(sa, player) || canAffordWithLifeMana(sa, player);
+            return canAffordWithManaRocks(sa, player) || canAffordWithLife(sa, player) || canAffordWithLifeMana(sa, player)
+                    || canAffordWithCostScaledMana(sa, player);
         } finally {
             pool.restoreColorReplacements();
             pool.applyCardMatrix(before);
@@ -600,6 +608,86 @@ public final class AvailableActions {
                 remaining.payPhyrexian();
             }
             if (remaining.isPaid() || ComputerUtilMana.canPayManaCost(remaining, sa, player, false)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A mana ability whose amount is read off its own cost (Food Chain, {@code X:Exiled$CardManaCost/Plus.1};
+     * Priest of Yawgmoth, {@code X:Sacrificed$CardManaCost}) makes nothing before that cost is paid: no card
+     * is on the list it reads ({@code AbilityUtils.calculateAmount}), so the payer skips it as "wrong
+     * gamestate for variable amount" ({@code ComputerUtilMana.chooseManaAbility}). Give the cost each card
+     * it could take, in thought, and read the amount; where that mana may be spent on {@code sa} (Food
+     * Chain's on creature spells only), pay that much of one colour the source makes, then ask the payer
+     * about the rest without the source and the card. Never the spell's own card or one it targets.
+     */
+    private static boolean canAffordWithCostScaledMana(SpellAbility sa, Player player) {
+        final ManaCostBeingPaid cost = ComputerUtilMana.calculateManaCost(sa.getPayCosts(), sa, player, true, 0, false);
+        for (Card source : player.getCardsIn(ZoneType.Battlefield)) {
+            if (source == sa.getHostCard()) {
+                continue;
+            }
+            for (SpellAbility ma : source.getManaAbilities()) {
+                ma.setActivatingPlayer(player);
+                final AbilityManaPart part = ma.getManaPart();
+                final CostPartWithList taken = scalingCost(ma);
+                if (part == null || taken == null || part.isComboMana() || part.isSpecialMana()
+                        || !part.meetsManaRestrictions(sa) || !ma.canPlay()) {
+                    continue;
+                }
+                final List<ZoneType> zones = taken instanceof CostExile exile ? exile.getFrom() : List.of(ZoneType.Battlefield);
+                for (Card card : CardLists.getValidCards(player.getCardsIn(zones), taken.getType().split(";"), player, source, ma)) {
+                    final int amount = card == sa.getHostCard() || sa.isTargeting(card) ? 0 : amountTaking(ma, taken, card);
+                    if (amount > 0 && paysWithOneColour(cost, sa, player, ma, amount, List.of(source, card))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /** The exile or sacrifice in {@code ma}'s cost whose paid list its {@code Amount} reads, or null. */
+    private static CostPartWithList scalingCost(SpellAbility ma) {
+        final String amount = ma.getParamOrDefault("Amount", "");
+        final String read = ma.hasSVar(amount) ? ma.getSVar(amount) : amount;
+        for (CostPart part : ma.getPayCosts() == null ? List.<CostPart>of() : ma.getPayCosts().getCostParts()) {
+            if ((part instanceof CostExile || part instanceof CostSacrifice) && !part.payCostFromSource()
+                    && read.startsWith(((CostPartWithList) part).getHashForLKIList() + "$")) {
+                return (CostPartWithList) part;
+            }
+        }
+        return null;
+    }
+
+    /** {@code ma}'s amount with {@code card} on the paid list {@code taken} fills; the list is put back as it was. */
+    private static int amountTaking(SpellAbility ma, CostPartWithList taken, Card card) {
+        final String key = taken.getHashForLKIList();
+        final TreeBasedTable<String, Boolean, CardCollection> paid = ma.getRootAbility().getPaidHash();
+        final CardCollection before = paid.put(key, true, new CardCollection(card));
+        try {
+            return ma.amountOfManaGenerated(false);
+        } finally {
+            if (before == null) {
+                paid.remove(key, true);
+            } else {
+                paid.put(key, true, before);
+            }
+        }
+    }
+
+    /** Whether {@code amount} mana of one colour {@code ma} makes, and the payer without {@code spent} for the rest, pays {@code cost}. */
+    private static boolean paysWithOneColour(ManaCostBeingPaid cost, SpellAbility sa, Player player, SpellAbility ma, int amount, List<Card> spent) {
+        for (byte colour : ManaAtom.MANATYPES) {
+            final String shard = MagicColor.toShortString(colour);
+            final ManaCostBeingPaid rest = new ManaCostBeingPaid(cost);
+            boolean paid = false;
+            for (int i = 0; i < amount && ma.canProduce(shard); i++) {
+                paid |= rest.ai_payMana(shard, player.getManaPool());
+            }
+            if (paid && (rest.isPaid() || ComputerUtilMana.canPayManaCost(rest, sa, player, false, spent))) {
                 return true;
             }
         }
