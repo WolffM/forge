@@ -134,12 +134,14 @@ public class GameRandomTest extends AITest {
         AssertJUnit.assertNotSame(first.getRandom(), second.getRandom());
         AssertJUnit.assertEquals("a seeded global seeds the match", first.getRandom().nextLong(), second.getRandom().nextLong());
 
-        final Random bound = new Random(9);
+        // A game binds its own random, which its match made counted (MyRandom.counted): a copy made inside it
+        // shares that very object, and counts its draws with the game's.
+        final Random bound = MyRandom.counted(new Random(9));
         try (MyRandom.Scope s = MyRandom.bind(bound)) {
             AssertJUnit.assertSame("a copy made inside a game shares its stream", bound, new Match(rules, players, "c").getRandom());
         }
 
-        final Random seeded = new Random(11);
+        final Random seeded = MyRandom.counted(new Random(11));
         first.setRandom(seeded);
         AssertJUnit.assertSame(seeded, first.getRandom());
         MyRandom.setRandom(global);
