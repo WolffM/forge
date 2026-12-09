@@ -440,8 +440,11 @@ public class Player extends GameEntity implements Comparable<Player> {
      */
     public final void setLifeFromState(final int newLife) {
         for (final Player p : getSharedTeam()) {
+            final int old = p.life;
+            if (newLife > old) p.lifeGainedThisTurn += newLife - old;
             p.life = newLife;
             p.view.updateLife(p);
+            game.fireEvent(new GameEventPlayerLivesChanged(p, old, newLife));
         }
     }
 
