@@ -50,8 +50,8 @@ public class LangValidDescTest {
 
     @Test
     public void anObjectOnTheStackIsASpell() {
-        assertEquals("permanent or spell", lang.buildValidDesc(Arrays.asList("Permanent", "Card.inZoneStack"), false));
         assertEquals("creature spell", lang.formatValidDesc("Card.inZoneStack+Creature"));
+        assertEquals("permanent or spell", lang.buildValidDesc(Arrays.asList("Permanent", "Card.inZoneStack"), false));
     }
 
     @Test
