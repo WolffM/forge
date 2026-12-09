@@ -1496,7 +1496,7 @@ public class GameState {
         for (int i = 0; i < playerStates.size(); i++) {
             int life = playerStates.get(i).life;
             if (life <= 0) {
-                game.getPlayers().get(i).setLifeFromState(life);
+                game.getPlayers().get(i).setLife(life, null);
             }
         }
     }
