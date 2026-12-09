@@ -1496,7 +1496,7 @@ public class GameState {
         for (int i = 0; i < playerStates.size(); i++) {
             int life = playerStates.get(i).life;
             if (life <= 0) {
-                game.getPlayers().get(i).setLife(life, null);
+                game.getPlayers().get(i).setLifeFromState(life);
             }
         }
     }
@@ -2065,7 +2065,7 @@ public class GameState {
             playerCards.put(kv.getKey(), processCardsForZone(value.isEmpty() ? new String[0] : value.split(";"), p));
         }
 
-        if (state.life >= 0) p.setLife(state.life, null);
+        if (state.life >= 0) p.setLifeFromState(state.life);
         p.setLandsPlayedThisTurn(state.landsPlayed);
         p.setNumRingTemptedYou(state.numRingTemptedYou);
         p.setSpeed(state.speed);
