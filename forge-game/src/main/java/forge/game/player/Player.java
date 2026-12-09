@@ -433,6 +433,18 @@ public class Player extends GameEntity implements Comparable<Player> {
         return change;
     }
 
+    /**
+     * The total a game's text says (a restore, a scenario's start), put on as written: not a gain or a loss, so no
+     * static or replacement can refuse or change it, no trigger or event sees it and no "this turn" count moves.
+     * The team's shared total is the same number (CR 810.9).
+     */
+    public final void setLifeFromState(final int newLife) {
+        for (final Player p : getSharedTeam()) {
+            p.life = newLife;
+            p.view.updateLife(p);
+        }
+    }
+
     public final int getStartingLife() {
         return startingLife;
     }
