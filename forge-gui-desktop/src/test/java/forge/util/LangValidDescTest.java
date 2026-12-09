@@ -3,6 +3,8 @@ package forge.util;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
 
+import java.util.Arrays;
+
 import static org.testng.AssertJUnit.assertEquals;
 
 /** #5634: script "Valid" strings read as words wherever a stack description names what an effect affects. */
@@ -44,6 +46,12 @@ public class LangValidDescTest {
                 lang.describeValidList("Creature,Planeswalker"));
         assertEquals("white and blue card",
                 lang.formatValidDesc("EACH Card.White & Card.Blue"));
+    }
+
+    @Test
+    public void anObjectOnTheStackIsASpell() {
+        assertEquals("permanent or spell", lang.buildValidDesc(Arrays.asList("Permanent", "Card.inZoneStack"), false));
+        assertEquals("creature spell", lang.formatValidDesc("Card.inZoneStack+Creature"));
     }
 
     @Test
