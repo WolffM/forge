@@ -1555,6 +1555,7 @@ public class ComputerUtilCard {
             return false;
         }
         final float chance = MyRandom.getRandom().nextFloat();
+        System.out.println("DIAG useRemovalNow " + Thread.currentThread().getName() + " bound=" + (MyRandom.getBound() != null) + " valueNow=" + valueNow + " chance=" + chance);
         return chance < valueNow;
     }
 

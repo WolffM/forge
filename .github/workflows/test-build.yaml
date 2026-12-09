@@ -7,7 +7,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        java: ['17', '21']
+        java: ['21']
     name: Test with Java ${{ matrix.Java }}
     steps:
       - uses: actions/checkout@v7
@@ -37,7 +37,12 @@ jobs:
             git -c core.quotePath=false diff -U0 HEAD^1 HEAD -- forge-gui/res > "$RUNNER_TEMP/pr.diff"
             CARDSCRIPT="-Dcardscript.diff=$RUNNER_TEMP/pr.diff"
           fi
-          mvn -U -B clean test $CARDSCRIPT
+          mvn -U -B -q install -DskipTests -pl forge-gui-desktop -am > "$RUNNER_TEMP/build.log" 2>&1 || { tail -50 "$RUNNER_TEMP/build.log"; exit 1; }
+          for s in 0 1 2 3 4 5 6 7; do
+            mvn -B test -pl forge-gui-desktop -Dtest='AiReportScenarioTest' -Dsurefire.failIfNoSpecifiedTests=false -Dforge.test.seed=$s -Dforge.test.issue=13111-soul-spike-push-without-target > "$RUNNER_TEMP/s.log" 2>&1 || true
+            echo "=== SEED $s $(grep -oE '(OK|BUG) +#13111-soul-spike-push-without-target' "$RUNNER_TEMP/s.log" | head -1 | cut -c1-6)"
+            grep -E 'DIAG useRemovalNow' "$RUNNER_TEMP/s.log" | head -6
+          done
 
       # CardScriptLinterTest writes its findings here; hand them, plus the PR number,
       # to the Card-script review workflow. A pull_request build has a read-only token

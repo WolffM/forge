@@ -3359,7 +3359,7 @@ public class AiReportScenarioTest extends AITest {
         // asks is whether Fatal Push is a fair price, so the dice are pinned, as for 3994-killable
         l.add(new Scenario("13111-soul-spike-push-without-target", "Soul Spike may exile Fatal Push when the only creature has mana value 6 (Push has nothing to kill) (should play Soul Spike)", Fid.APPROX, M1, false,
                 c -> { c.bf("Swamp", c.ai); c.hand("Soul Spike", c.ai); c.hand("Fatal Push", c.ai); c.hand("Sovereign's Bite", c.ai); c.bf("Craw Wurm", c.opp); },
-                c -> withDiceAtZero(() -> c.plays("Soul Spike") ? null : "AI did not play/activate Soul Spike" + c.why("Soul Spike"))));
+                c -> c.plays("Soul Spike") ? null : "AI did not play/activate Soul Spike" + c.why("Soul Spike")));
         l.add(noPlay("13111-soul-spike-push-has-target", "control: Soul Spike does not exile Fatal Push while a mana value 2 creature is there to kill", Fid.EXACT, M1, false, "Soul Spike",
                 c -> { c.bf("Swamp", c.ai); c.hand("Soul Spike", c.ai); c.hand("Fatal Push", c.ai); c.hand("Sovereign's Bite", c.ai); c.bf("Noble Hierarch", c.opp); }));
         // 2. Culling the Weak: the sacrifice is part of casting it, with the only creature gone it cannot be cast again
