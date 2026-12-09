@@ -412,7 +412,7 @@ public abstract class Lang {
             // anything else is a condition the words cannot carry: left out
         }
         // a card on the stack is a spell: "spell", "creature spell"
-        if (onStack && (noun.equals("card") || CardType.isACardType(StringUtils.capitalize(noun)))) {
+        if (onStack && noun.equals("card")) {
             noun = noun.equals("card") ? "spell" : noun + " spell";
         }
         if (asCards && CardType.isACardType(StringUtils.capitalize(noun)) && !noun.equals("card") && !noun.equals("permanent") && !noun.equals("spell")) {
