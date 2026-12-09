@@ -49,6 +49,13 @@ public class InputConfirm extends InputSyncronizedBase {
     private CardView card;
     private List<CardView> affectedCards = Collections.emptyList();
 
+    /** Read-only accessors: a GUI that is not Forge's own reads the open input through these. */
+    public final String getMessage() { return message; }
+    public final String getYesButtonText() { return yesButtonText; }
+    public final String getNoButtonText() { return noButtonText; }
+    public final SpellAbility getSa() { return sa; }
+    public final List<CardView> getAffectedCards() { return Collections.unmodifiableList(affectedCards); }
+
     // simple interface to hide ugliness deciding how to confirm
     public static ImmutableList<String> defaultOptions = ImmutableList.of(Localizer.getInstance().getMessage("lblYes"), Localizer.getInstance().getMessage("lblNo"));
 

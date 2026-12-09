@@ -26,6 +26,11 @@ public abstract class InputSelectManyBase<T extends GameEntity> extends InputSyn
 
     protected String message = "Source-Card-Name - Select %d more card(s)";
 
+    /** Read-only accessors: a GUI that is not Forge's own reads the open input through these. */
+    public final SpellAbility getSa() { return sa; }
+    public final int getMin() { return min; }
+    public final int getMax() { return max; }
+
     protected InputSelectManyBase(final PlayerControllerHuman controller, final int min, final int max) {
         super(controller);
         if (min > max) {

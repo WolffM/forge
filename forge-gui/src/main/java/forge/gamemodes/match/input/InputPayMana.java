@@ -52,6 +52,12 @@ public abstract class InputPayMana extends InputSyncronizedBase {
     /** An ability this input started is still running. Read by the next act (ActGate orders them) and the EDT's show. */
     private volatile boolean locked = false;
 
+    /** Read-only accessors: a GUI that is not Forge's own reads the open input through these. */
+    public final int getPhyLifeToLose() { return phyLifeToLose; }
+    public final Player getPlayer() { return player; }
+    public final ManaCostBeingPaid getManaCost() { return manaCost; }
+    public final SpellAbility getSaPaidFor() { return saPaidFor; }
+
     protected InputPayMana(final PlayerControllerHuman controller, final SpellAbility saPaidFor0, final Player player0, final boolean effect) {
         super(controller);
         player = player0;

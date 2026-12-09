@@ -525,6 +525,12 @@ public class CostAdjustment {
         return 0;
     }    
 
+    /** The steps of {@link #adjust}, one static at a time, for a reader that names which static changed a cost. */
+    public static boolean isRequirementMet(final SpellAbility sa, final StaticAbility st) { return checkRequirement(sa, st); }
+    public static void applyRaiseCost(final Cost cost, final SpellAbility sa, final StaticAbility st) { applyRaiseCostAbility(cost, sa, st); }
+    public static int applyReduceCost(final StaticAbility st, final SpellAbility sa, final ManaCostBeingPaid manaCost, final int sumReduced) { return applyReduceCostAbility(st, sa, manaCost, sumReduced); }
+    public static void applySetCost(final StaticAbility st, final SpellAbility sa, final ManaCostBeingPaid manaCost) { applySetCostAbility(st, sa, manaCost); }
+
     private static boolean checkRequirement(final SpellAbility sa, final StaticAbility st) {
         if (!st.checkConditions()) {
             return false;

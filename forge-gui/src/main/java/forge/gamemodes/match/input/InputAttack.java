@@ -67,6 +67,10 @@ public class InputAttack extends InputSyncronizedBase {
     // why the last selected creature(s) couldn't be declared as attacker, shown with the prompt
     private String rejectionReason = null;
 
+    /** Read-only accessors: a GUI that is not Forge's own reads the open input through these. */
+    public final Combat getCombat() { return combat; }
+    public final String getRejectionReason() { return rejectionReason; }
+
     public InputAttack(PlayerControllerHuman controller, Player attacks0, Combat combat0) {
         super(controller);
         playerAttacks = attacks0;
