@@ -53,7 +53,7 @@ public class InputConfirm extends InputSyncronizedBase {
     public final String getMessage() { return message; }
     public final String getYesButtonText() { return yesButtonText; }
     public final String getNoButtonText() { return noButtonText; }
-    public final SpellAbility getSa() { return sa; }
+    public final SpellAbility getSa() { return null; }
     public final List<CardView> getAffectedCards() { return Collections.unmodifiableList(affectedCards); }
 
     // simple interface to hide ugliness deciding how to confirm
