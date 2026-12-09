@@ -133,6 +133,11 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
 
     protected Map<SpellAbilityView, SpellAbility> spellViewCache = null;
 
+    /** The views of the abilities last offered for a choice, each to its ability; null before the first. */
+    public Map<SpellAbilityView, SpellAbility> getSpellViewCache() {
+        return spellViewCache;
+    }
+
     public PlayerControllerHuman(final Game game0, final Player p, final LobbyPlayer lp) {
         super(game0, p, lp);
         inputProxy = new InputProxy(this);
@@ -1734,6 +1739,11 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
 
     public AvailableActions.Scan getActionableScan() {
         return actionableScan;
+    }
+
+    /** Forgets the cached actionable set, so the next priority window scans the board afresh. */
+    public void clearActionableCache() {
+        cachedActionableCards = null;
     }
 
     /** The actionable cards. Payment mode falls back to the "playable mana ability" predicate;
@@ -4034,6 +4044,11 @@ public class PlayerControllerHuman extends PlayerController implements IGameCont
             macros = new RecordActionsMacroSystem(this);
         }
         return macros;
+    }
+
+    /** Replaces this player's macro system (a host's wrapper around the one {@link #macros} made). */
+    public void setMacros(final IMacroSystem macros) {
+        this.macros = macros;
     }
 
     public boolean isMacroActive() {
