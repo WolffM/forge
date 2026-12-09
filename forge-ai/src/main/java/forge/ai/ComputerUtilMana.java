@@ -70,11 +70,7 @@ public class ComputerUtilMana {
     static <T> T pricingForAPlayer(final java.util.function.Supplier<T> body) {
         final boolean before = PRICING_FOR_A_PLAYER.get();
         PRICING_FOR_A_PLAYER.set(true);
-        try {
-            return body.get();
-        } finally {
-            PRICING_FOR_A_PLAYER.set(before);
-        }
+        return body.get();
     }
 
     /** Whether the payer leaves out a mana ability because the AI would not play its sub-ability: never for a player. */
