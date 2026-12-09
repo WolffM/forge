@@ -33,6 +33,10 @@ public final class InputSelectCardsForConvokeOrImprovise extends InputSelectMany
     private final String cardType;
     private final String description;
 
+    /** Read-only accessors: a GUI that is not Forge's own reads the open input through these. */
+    public CardCollectionView getAvailableCards() { return availableCards; }
+    public Integer getMaxSelectable() { return maxSelectable; }
+
     public InputSelectCardsForConvokeOrImprovise(final PlayerControllerHuman controller, final Player p, final SpellAbility sa, final ManaCost cost, final CardCollectionView untapped, boolean artifacts, boolean creatures, Integer maxReduction) {
         super(controller, 0, Math.min(cost.getCMC(), untapped.size()), sa);
         remainingCost = new ManaCostBeingPaid(cost);

@@ -50,6 +50,9 @@ public class InputConfirmMulligan extends InputSyncronizedBase {
     private final Player player;
     private final Player startingPlayer;
 
+    /** Read-only accessors: a GUI that is not Forge's own reads the open input through these. */
+    public final Player getStartingPlayer() { return startingPlayer; }
+
     public InputConfirmMulligan(final PlayerControllerHuman controller, final Player humanPlayer, final Player startsGame) {
         super(controller);
         player = humanPlayer;

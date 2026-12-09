@@ -131,6 +131,9 @@ public class StaticAbility extends CardTraitBase implements IIdentifiable, Clone
      *
      * @return the applicable layers.
      */
+    /** {@link #generateLayer()}: the layers this ability's current parameters apply in. */
+    public final Set<StaticAbilityLayer> layersOfParams() { return generateLayer(); }
+
     private Set<StaticAbilityLayer> generateLayer() {
         if (!checkMode(StaticAbilityMode.Continuous)) {
             return EnumSet.noneOf(StaticAbilityLayer.class);

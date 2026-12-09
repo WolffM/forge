@@ -44,6 +44,12 @@ public final class InputSelectTargets extends InputSyncronizedBase {
     private final boolean mandatory;
     private Predicate<GameObject> filter;
     private boolean mustTargetFiltered;
+
+    /** Read-only accessors: a GUI that is not Forge's own reads the open input through these. */
+    public SpellAbility getSa() { return sa; }
+    public List<Card> getChoices() { return java.util.Collections.unmodifiableList(choices); }
+    public Predicate<GameObject> getFilter() { return filter; }
+    public boolean isMustTargetFiltered() { return mustTargetFiltered; }
     private static final long serialVersionUID = -1091595663541356356L;
 
     public boolean hasCancelled() { return bCancel; }
