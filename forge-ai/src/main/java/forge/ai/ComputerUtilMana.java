@@ -59,6 +59,30 @@ public class ComputerUtilMana {
     private final static boolean DEBUG_MANA_PAYMENT = false;
 
     /**
+     * Set while {@link AvailableActions} prices a player's own spell: what lights it, and lets a click on it through, is
+     * what that player may tap in the payment input. A source the AI would not tap for itself counts (a mana ability
+     * whose drawback it would not risk: Ancient Tomb or a painland at low life), and no source is led with for a
+     * preference that can leave the rest short. The AI's own payments never run under it.
+     */
+    private static final ThreadLocal<Boolean> PRICING_FOR_A_PLAYER = ThreadLocal.withInitial(() -> false);
+
+    /** Runs {@code body} with the payer pricing what a player may tap (see {@link #PRICING_FOR_A_PLAYER}). */
+    static <T> T pricingForAPlayer(final java.util.function.Supplier<T> body) {
+        final boolean before = PRICING_FOR_A_PLAYER.get();
+        PRICING_FOR_A_PLAYER.set(true);
+        try {
+            return body.get();
+        } finally {
+            PRICING_FOR_A_PLAYER.set(before);
+        }
+    }
+
+    /** Whether the payer leaves out a mana ability because the AI would not play its sub-ability: never for a player. */
+    private static boolean aiDeclines(final Player ai, final AbilitySub sub) {
+        return !PRICING_FOR_A_PLAYER.get() && !SpellApiToAi.Converter.get(sub).chkDrawbackWithSubs(ai, sub).willingToPlay();
+    }
+
+    /**
      * A spell's own mana conversion (Prismatic: "spend mana as though it were mana of any color") belongs to a static
      * ability that only works while the spell is on the stack. The AI asks whether it can pay while the card is still in
      * its hand, so the conversion is applied from the card itself, or the AI never casts it without the right colors.
@@ -1156,18 +1180,24 @@ public class ComputerUtilMana {
             return shardProducers;
         }
 
+        // an ability that costs as much mana as it makes ({5}, {T}: Add five mana), led with, leaves the cost no smaller
+        // and its land spent: a player's price counts it as making none
+        final ToIntFunction<SpellAbility> made = ma -> {
+            final int amount = ma.totalAmountOfManaGenerated(sa, true);
+            return PRICING_FOR_A_PLAYER.get() && getManaToActivate(ma) >= amount ? 0 : amount;
+        };
         Map<Card, Integer> manaPerCard = null;
         int manaTotal = 0;
         List<SpellAbility> required = null;
         for (final SpellAbility ma : shardProducers) {
-            final int amount = manaPerCard != null ? manaPerCard.get(ma.getHostCard()) : ma.totalAmountOfManaGenerated(sa, true);
+            final int amount = manaPerCard != null ? manaPerCard.get(ma.getHostCard()) : made.applyAsInt(ma);
             if (amount < 2) {
                 continue;
             }
             if (manaPerCard == null) {
                 manaPerCard = Maps.newHashMap();
                 for (final SpellAbility source : shardProducers) {
-                    manaPerCard.merge(source.getHostCard(), source.totalAmountOfManaGenerated(sa, true), Math::max);
+                    manaPerCard.merge(source.getHostCard(), made.applyAsInt(source), Math::max);
                 }
                 for (final int mana : manaPerCard.values()) {
                     manaTotal += mana;
@@ -2463,7 +2493,7 @@ public class ComputerUtilMana {
                 AbilitySub sub = m.getSubAbility();
                 // We really shouldn't be hardcoding names here. ChkDrawback should just return true for them
                 if (sub != null && !card.getName().equals("Pristine Talisman") && !card.getName().equals("Zhur-Taa Druid")) {
-                    if (!SpellApiToAi.Converter.get(sub).chkDrawbackWithSubs(ai, sub).willingToPlay()) {
+                    if (aiDeclines(ai, sub)) {
                         continue;
                     }
                     needsLimitedResources = true; // TODO: check for good drawbacks (gainLife)
@@ -2557,7 +2587,7 @@ public class ComputerUtilMana {
                 // don't use abilities with dangerous drawbacks
                 // TODO this has already been checked earlier
                 AbilitySub sub = m.getSubAbility();
-                if (sub != null && !SpellApiToAi.Converter.get(sub).chkDrawbackWithSubs(ai, sub).willingToPlay()) {
+                if (sub != null && aiDeclines(ai, sub)) {
                     continue;
                 }
 

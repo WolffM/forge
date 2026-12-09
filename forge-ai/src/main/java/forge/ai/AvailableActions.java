@@ -124,12 +124,18 @@ public final class AvailableActions {
         }
     }
 
+    /** Whether the sources {@code player} may tap pay for {@code sa}: the price behind the scan and {@link #offered}. */
+    public static boolean affordable(SpellAbility sa, Player player) {
+        return withAiController(player, () -> canAfford(sa, player));
+    }
+
     /** Run the predictive sweep under an AI controller so cost-adjustment chooseX
-     *  dispatches don't prompt (mirrors InputPayMana auto-pay). */
+     *  dispatches don't prompt (mirrors InputPayMana auto-pay), with the payer pricing
+     *  what the player may tap rather than what the AI would. */
     private static <T> T withAiController(Player player, Supplier<T> body) {
         AtomicReference<T> result = new AtomicReference<>();
         player.runWithController(
-                () -> result.set(body.get()),
+                () -> result.set(ComputerUtilMana.pricingForAPlayer(body)),
                 new PlayerControllerAi(player.getGame(), player, player.getOriginalLobbyPlayer()));
         return result.get();
     }
