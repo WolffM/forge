@@ -340,9 +340,12 @@ public abstract class Lang {
         String noun = COMMON_VALID_NAMES.contains(parts[0]) || CardType.isACardType(parts[0]) ? parts[0].toLowerCase() : parts[0];
         final List<String> adjectives = Lists.newArrayList();
         final List<String> suffixes = Lists.newArrayList();
+        boolean onStack = false;
         for (int i = 1; i < parts.length; i++) {
             final String r = parts[i];
-            if (r.equals("nonColorless")) {
+            if (r.equals("inZoneStack")) {
+                onStack = true;
+            } else if (r.equals("nonColorless")) {
                 adjectives.add("colored");
             } else if (r.equals("nonColored")) {
                 adjectives.add("colorless");
@@ -407,6 +410,10 @@ public abstract class Lang {
                 }
             }
             // anything else is a condition the words cannot carry: left out
+        }
+        // a card on the stack is a spell: "spell", "creature spell"
+        if (onStack && (noun.equals("card") || CardType.isACardType(StringUtils.capitalize(noun)))) {
+            noun = noun.equals("card") ? "spell" : noun + " spell";
         }
         if (asCards && CardType.isACardType(StringUtils.capitalize(noun)) && !noun.equals("card") && !noun.equals("permanent") && !noun.equals("spell")) {
             noun = noun + " card";
