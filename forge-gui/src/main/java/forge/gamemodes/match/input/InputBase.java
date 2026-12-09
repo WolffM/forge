@@ -60,6 +60,8 @@ public abstract class InputBase implements java.io.Serializable, Input {
 
     private boolean finished = false;
     protected final boolean isFinished() { return finished; }
+    /** Whether this input has stopped: {@link #isFinished()} for a GUI that is not Forge's own. */
+    public final boolean hasFinished() { return finished; }
     protected final void setFinished() {
         finished = true;
 

@@ -51,6 +51,10 @@ public class InputBlock extends InputSyncronizedBase {
     private final Combat combat;
     private final Player defender;
 
+    /** Read-only accessors: a GUI that is not Forge's own reads the open input through these. */
+    public final Combat getCombat() { return combat; }
+    public final Player getDefender() { return defender; }
+
     public InputBlock(final PlayerControllerHuman controller, final Player defender0, final Combat combat0) {
         super(controller);
         defender = defender0;

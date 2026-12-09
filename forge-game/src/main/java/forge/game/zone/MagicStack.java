@@ -68,6 +68,10 @@ public class MagicStack /* extends MyObservable */ implements Iterable<SpellAbil
     private final List<SpellAbility> simultaneousStackEntryList = Lists.newArrayList();
     private final List<SpellAbility> activePlayerSAs = Lists.newArrayList();
 
+    /** The abilities waiting to be put on the stack, read-only. */
+    public final List<SpellAbility> getSimultaneousStackEntryList() { return Collections.unmodifiableList(simultaneousStackEntryList); }
+    public final List<SpellAbility> getActivePlayerSAs() { return Collections.unmodifiableList(activePlayerSAs); }
+
     // They don't provide a LIFO queue, so had to use a deque
     private final Deque<SpellAbilityStackInstance> stack = new LinkedBlockingDeque<>();
     private final Stack<SpellAbility> undoStack = new Stack<>();

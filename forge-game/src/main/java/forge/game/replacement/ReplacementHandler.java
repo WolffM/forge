@@ -56,6 +56,8 @@ public class ReplacementHandler {
     private final Game game;
 
     private Set<ReplacementEffect> hasRun = Sets.newHashSet();
+    /** The replacement effects applying right now, read-only. */
+    public final Set<ReplacementEffect> getHasRun() { return Collections.unmodifiableSet(hasRun); }
 
     // List of all replacement effect candidates for DamageDone event, in APNAP order
     private final List<Map<ReplacementEffect, List<Map<AbilityKey, Object>>>> replaceDamageList = new ArrayList<>();

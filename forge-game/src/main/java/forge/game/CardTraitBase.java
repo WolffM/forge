@@ -298,6 +298,11 @@ public abstract class CardTraitBase implements GameObject, IHasCardView, IHasSVa
         return this.suppressed;
     }
 
+    /** Replaces the parameter map, for a reader that wraps it to see which keys a check reads. */
+    public final void setMapParams(final Map<String, String> params) { this.mapParams = params; }
+    /** {@link #meetsCommonRequirements(Map)} for a caller outside the trait. */
+    public final boolean commonRequirementsMet(final Map<String, String> params) { return meetsCommonRequirements(params); }
+
     protected boolean meetsCommonRequirements(Map<String, String> params) {
         Player hostController = this.getHostCard().getController();
         final Game game = hostController.getGame();

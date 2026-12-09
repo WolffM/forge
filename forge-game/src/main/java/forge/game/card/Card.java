@@ -4116,6 +4116,9 @@ public class Card extends GameEntity implements Comparable<Card>, IHasSVars, ITr
             ));
     }
 
+    /** The type changes of this card's own characteristic-defining abilities (layer 4), a copy. */
+    public Iterable<ICardChangedType> getChangedCardTypesCharacterDefining() { return ImmutableList.copyOf(changedCardTypesCharacterDefining.values()); }
+
     public boolean clearChangedCardTypes() {
         boolean changed = false;
 
