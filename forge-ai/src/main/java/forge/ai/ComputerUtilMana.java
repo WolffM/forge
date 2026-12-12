@@ -1039,6 +1039,10 @@ public class ComputerUtilMana {
                     saExcludeList.add(saPayment);
                     continue;
                 }
+                if (test && PRICING_FOR_A_PLAYER.get() && !filterLeavesTheRestPayable(cost, sa, ai, saPayment, toPay, paymentList, spent, effect)) {
+                    saExcludeList.add(saPayment);
+                    continue;
+                }
                 // A Signet-like source is about to be activated: float the mana for its own cost first,
                 // from a source the remaining cost can spare, so that its cost payment doesn't grab a
                 // land that's needed for a colored shard.
@@ -1171,6 +1175,41 @@ public class ComputerUtilMana {
         restoreExpressChoices(expressBefore);
 
         return paymentList;
+    }
+
+    /**
+     * A player's price takes a filter (a mana ability that costs mana: Graven Cairns' "{B/R}, {T}: Add {B}{B}, {B}{R}, or
+     * {R}{R}") for a shard only when the sources left still pay what the filter adds to the cost. The one-pass payer
+     * never takes a source back, so a filter it leads with where the same land's "{T}: Add {C}" pays leaves its own
+     * activation owed and the spell unpaid: Incinerate's {1}{R} with a Mountain's {R} floating beside Graven Cairns was
+     * priced dark, and a click on it refused. The look-ahead pays the rest without this pass's sources and the filter's
+     * land; the pool is already short what this pass took from it.
+     */
+    private static boolean filterLeavesTheRestPayable(final ManaCostBeingPaid cost, final SpellAbility sa, final Player ai,
+            final SpellAbility filter, final ManaCostShard toPay, final List<SpellAbility> paymentList,
+            final Collection<Card> spent, final boolean effect) {
+        final ManaCostBeingPaid rest = new ManaCostBeingPaid(cost);
+        payMultipleMana(rest, predictMana(filter, ai, toPay), ai);
+        rest.addManaCost(getManaCostToActivate(filter));
+        if (rest.isPaid()) {
+            return true;
+        }
+        final List<Card> used = new ArrayList<>(spent);
+        used.add(filter.getHostCard());
+        for (final SpellAbility paid : paymentList) {
+            used.add(paid.getHostCard());
+        }
+        // the nested payment starts its own memory of what pays a tap cost; this pass's is put back after it
+        final Set<Card> tapping = AiCardMemory.getMemorySet(ai, MemorySet.PAYS_TAP_COST);
+        final List<Card> tappingBefore = tapping == null ? Collections.emptyList() : new ArrayList<>(tapping);
+        try {
+            return canPayManaCost(rest, sa, ai, effect, used);
+        } finally {
+            AiCardMemory.clearMemorySet(ai, MemorySet.PAYS_TAP_COST);
+            for (final Card c : tappingBefore) {
+                AiCardMemory.rememberCard(ai, c, MemorySet.PAYS_TAP_COST);
+            }
+        }
     }
 
     // a source adding several mana that is needed either way goes first, so nothing else is tapped beside it for no reason
