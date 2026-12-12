@@ -10,6 +10,7 @@ import forge.game.spellability.SpellAbility;
 import forge.game.zone.ZoneType;
 import forge.gamesimulationtests.util.PlayerControllerForTests;
 import org.testng.AssertJUnit;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
@@ -92,5 +93,27 @@ public class AvailableActionsHumanPriceTest extends AITest {
         AssertJUnit.assertTrue("{R} floating and Cairns' {C} pay {1}{R}", AvailableActions.affordable(cast(incinerate, player), player));
         AssertJUnit.assertFalse("a click on Incinerate is offered its spell",
                 AvailableActions.offered(player, incinerate.getAllPossibleAbilities(player, true)).isEmpty());
+    }
+    /** The forge-monkey's deck (Red Death): each spell it could hold beside Shock, untapped Cairns and Mountain paying Incinerate. */
+    @DataProvider
+    public Object[][] redDeathHands() {
+        return new Object[][] {
+            {"Magus of the Scroll"}, {"Mogg Fanatic"}, {"Rift Bolt"}, {"Tarfire"}, {"Shadow Guildmage"},
+            {"Oona's Prowler"}, {"Dauthi Slayer"}, {"Fiery Temper"}, {"Sulfur Elemental"}, {"Incinerate"}, {"Shock"},
+        };
+    }
+
+    @Test(dataProvider = "redDeathHands")
+    public void graveCairnsAndAMountainPayIncinerateWhateverElseIsInHand(String other) {
+        Game game = initAndCreateGame();
+        Player player = playerSeat(game);
+        addCard("Graven Cairns", player);
+        addCard("Mountain", player);
+        addCardToZone("Shock", player, ZoneType.Hand);
+        addCardToZone(other, player, ZoneType.Hand);
+        Card incinerate = addCardToZone("Incinerate", player, ZoneType.Hand);
+
+        AssertJUnit.assertTrue("Cairns' {C} and a Mountain pay {1}{R} beside " + other,
+                AvailableActions.affordable(cast(incinerate, player), player));
     }
 }
