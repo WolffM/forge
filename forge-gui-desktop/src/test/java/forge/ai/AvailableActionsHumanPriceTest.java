@@ -1,7 +1,9 @@
 package forge.ai;
 
 import forge.game.Game;
+import forge.card.mana.ManaAtom;
 import forge.game.card.Card;
+import forge.game.mana.Mana;
 import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.game.spellability.SpellAbility;
@@ -60,5 +62,35 @@ public class AvailableActionsHumanPriceTest extends AITest {
         Card stone = addCardToZone("Mind Stone", player, ZoneType.Hand);
 
         AssertJUnit.assertTrue("Cataracts' {C} and a Wastes pay {2}", AvailableActions.affordable(cast(stone, player), player));
+    }
+    /** forge-monkey 48737542923: Graven Cairns' {C} and a Mountain's {R} pay Incinerate's {1}{R}, a Shock in hand beside it. */
+    @Test
+    public void aFilterLandsPlainManaAndAMountainPayOneAndRed() {
+        Game game = initAndCreateGame();
+        Player player = playerSeat(game);
+        addCard("Graven Cairns", player); // {T}: Add {C}. / {B/R}, {T}: Add {B}{B}, {B}{R}, or {R}{R}.
+        addCard("Mountain", player);
+        addCardToZone("Shock", player, ZoneType.Hand);
+        Card incinerate = addCardToZone("Incinerate", player, ZoneType.Hand);
+
+        AssertJUnit.assertTrue("Cairns' {C} and a Mountain pay {1}{R}", AvailableActions.affordable(cast(incinerate, player), player));
+        AssertJUnit.assertFalse("a click on Incinerate is offered its spell",
+                AvailableActions.offered(player, incinerate.getAllPossibleAbilities(player, true)).isEmpty());
+    }
+
+    /** undo-then-cast.jvm (run 48907729807): the Mountain's {R} floating, Graven Cairns' {C} pays the {1} of Incinerate. */
+    @Test
+    public void floatingRedAndAFilterLandsPlainManaPayOneAndRed() {
+        Game game = initAndCreateGame();
+        Player player = playerSeat(game);
+        addCard("Graven Cairns", player);
+        Card mountain = addCard("Mountain", player);
+        mountain.setTapped(true);
+        player.getManaPool().addMana(new Mana((byte) ManaAtom.RED, mountain, null, player));
+        Card incinerate = addCardToZone("Incinerate", player, ZoneType.Hand);
+
+        AssertJUnit.assertTrue("{R} floating and Cairns' {C} pay {1}{R}", AvailableActions.affordable(cast(incinerate, player), player));
+        AssertJUnit.assertFalse("a click on Incinerate is offered its spell",
+                AvailableActions.offered(player, incinerate.getAllPossibleAbilities(player, true)).isEmpty());
     }
 }
