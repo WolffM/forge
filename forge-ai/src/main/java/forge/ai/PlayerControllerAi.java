@@ -1003,15 +1003,19 @@ public class PlayerControllerAi extends PlayerController {
     }
 
     @Override
+    /**
+     * @return whether the AI did something: a land played, or the ability put on the stack (or resolved). A cast
+     *         refused or taken back is no action (CR 117.3c), so the game does not give the other players priority again
+     *         for it (cardtable#356: every refused Channel gave the opponent a priority window for nothing).
+     */
     public boolean playChosenSpellAbility(SpellAbility sa) {
         if (sa.isLandAbility()) {
             if (sa.canPlay()) {
                 sa.resolve();
             }
-        } else {
-            playWithRollback(sa, getDeferredTargetingPlayerAction(sa));
+            return true;
         }
-        return true;
+        return playWithRollback(sa, getDeferredTargetingPlayerAction(sa));
     }
 
     /** Whether any part of the ability chain has targets: only those can fail to go on the stack for lack of them. */

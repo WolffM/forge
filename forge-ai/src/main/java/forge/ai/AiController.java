@@ -1900,6 +1900,16 @@ public class AiController {
             if (SimAudit.ENABLED) {
                 SimAudit.afterChoice(game, player, chosen);
             }
+            if (chosen != null) {
+                for (final SpellAbility sa : chosen) {
+                    if (sa != null && !sa.isCopied() && !sa.isTrigger() && hasFailedToCast(sa)) {
+                        // a plan chose what was refused earlier this turn: it would be refused again, and chosen again,
+                        // up to PhaseHandler's 999 a priority (cardtable#356). Passing is what those 999 ended in
+                        forge.ai.simulation.VetoLog.note(player, "refused-play-chosen-again | " + sa.getHostCard().getName());
+                        return null;
+                    }
+                }
+            }
             return chosen;
         } catch (AITimeoutTracker.Expired e) {
             return null; // out of time: pass priority
@@ -3390,6 +3400,12 @@ public class AiController {
                 for (final SpellAbility sa : ComputerUtilAbility.getOriginalAndAltCostAbilities(all, player)) {
                     AITimeoutTracker.check();
                     game.throwIfOver();
+
+                    // refused earlier this turn: handlePlayingSpellAbility refuses it again, so it is never a play. Asked
+                    // here and not only in canPlaySa, because a deck's ruling (PLAY below) skips canPlayAndPayFor
+                    if (hasFailedToCast(sa)) {
+                        continue;
+                    }
 
                     // Don't add Counterspells to the "normal" playcard lookups
                     if (skipCounter && sa.getApi() == ApiType.Counter) {
