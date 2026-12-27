@@ -465,6 +465,56 @@ public class ComputerUtilMana {
         }
     }
 
+    /**
+     * A source the AI keeps out of its own payment for {@code sa} as a matter of play, not of the rules: the land a Genju
+     * enchants for the Genju's own animation, a manland already animated this turn, the creature a pump spell targets,
+     * the creature being equipped before its attack, the land a Genju is cast onto while another like it is untapped.
+     * A player may tap any of them in the payment input, so a player's price ({@link #PRICING_FOR_A_PLAYER}) never asks.
+     */
+    private static boolean aiWouldNotTapFor(final SpellAbility ma, final SpellAbility sa, final Card saHost, final Player ai) {
+        if (sa.getApi() == ApiType.Animate) {
+            // For abilities like Genju of the Cedars, make sure that we're not activating the aura ability by tapping the enchanted card for mana
+            if (saHost.isAura() && "Enchanted".equals(sa.getParam("Defined"))
+                    && ma.getHostCard() == saHost.getEnchantingCard()
+                    && ma.getPayCosts().hasTapCost()) {
+                return true;
+            }
+            // If a manland was previously animated this turn, do not tap it to animate another manland
+            return saHost.isLand() && ma.getHostCard().isLand()
+                    && ai.isAI()
+                    && AnimateAi.isAnimatedThisTurn(ai, ma.getHostCard());
+        }
+        if (sa.getApi() == ApiType.Pump) {
+            // do not activate pump instants/sorceries targeting creatures by tapping targeted
+            // creatures for mana (for example, Servant of the Conduit)
+            return (saHost.isInstant() || saHost.isSorcery())
+                    && ma.getHostCard().isCreature()
+                    && ai.isAI()
+                    && ma.getPayCosts().hasTapCost()
+                    && sa.getTargets().getTargetCards().contains(ma.getHostCard());
+        }
+        if (sa.getApi() == ApiType.Attach && sa.isEquip()) {
+            // do not equip a creature and then tap it for the mana of that equip (or of another equip):
+            // it is tapped and can not attack with the equipment it just got
+            if (ai.isAI()
+                    && ma.getPayCosts().hasTapCost()
+                    && ma.getHostCard().equals(sa.getTargetCard())
+                    && ai.getGame().getPhaseHandler().isPlayerTurn(ai)
+                    && ai.getGame().getPhaseHandler().getPhase().isBefore(PhaseType.COMBAT_DECLARE_ATTACKERS)
+                    && CombatUtil.canAttack(ma.getHostCard())) {
+                return true;
+            }
+        }
+        if (sa.getApi() == ApiType.Attach
+                && "AvoidPayingWithAttachTarget".equals(saHost.getSVar("AIPaymentPreference"))) {
+            // For cards like Genju of the Cedars, make sure we're not attaching to the same land that will
+            // be tapped to pay its own cost if there's another untapped land like that available
+            return ma.getHostCard().equals(sa.getTargetCard())
+                    && CardLists.count(ai.getCardsIn(ZoneType.Battlefield), CardPredicates.nameEquals(ma.getHostCard().getName()).and(CardPredicates.UNTAPPED)) > 1;
+        }
+        return false;
+    }
+
     // the any-color mana ability of a source like Cavern of Souls, whose mana makes this spell uncounterable
     private static SpellAbility getUncounterableManaAbility(Card source, SpellAbility sa) {
         for (final SpellAbility ab : source.getManaAbilities()) {
@@ -561,49 +611,8 @@ public class ComputerUtilMana {
                 continue;
             }
 
-            if (sa.getApi() == ApiType.Animate) {
-                // For abilities like Genju of the Cedars, make sure that we're not activating the aura ability by tapping the enchanted card for mana
-                if (saHost.isAura() && "Enchanted".equals(sa.getParam("Defined"))
-                        && ma.getHostCard() == saHost.getEnchantingCard()
-                        && ma.getPayCosts().hasTapCost()) {
-                    continue;
-                }
-
-                // If a manland was previously animated this turn, do not tap it to animate another manland
-                if (saHost.isLand() && ma.getHostCard().isLand()
-                        && ai.isAI()
-                        && AnimateAi.isAnimatedThisTurn(ai, ma.getHostCard())) {
-                    continue;
-                }
-            } else if (sa.getApi() == ApiType.Pump) {
-                if ((saHost.isInstant() || saHost.isSorcery())
-                        && ma.getHostCard().isCreature()
-                        && ai.isAI()
-                        && ma.getPayCosts().hasTapCost()
-                        && sa.getTargets().getTargetCards().contains(ma.getHostCard())) {
-                    // do not activate pump instants/sorceries targeting creatures by tapping targeted
-                    // creatures for mana (for example, Servant of the Conduit)
-                    continue;
-                }
-            } else if (sa.getApi() == ApiType.Attach && sa.isEquip()
-                    && ai.isAI()
-                    && ma.getPayCosts().hasTapCost()
-                    && ma.getHostCard().equals(sa.getTargetCard())
-                    && ai.getGame().getPhaseHandler().isPlayerTurn(ai)
-                    && ai.getGame().getPhaseHandler().getPhase().isBefore(PhaseType.COMBAT_DECLARE_ATTACKERS)
-                    && CombatUtil.canAttack(ma.getHostCard())) {
-                // do not equip a creature and then tap it for the mana of that equip (or of another equip):
-                // it is tapped and can not attack with the equipment it just got
+            if (!PRICING_FOR_A_PLAYER.get() && aiWouldNotTapFor(ma, sa, saHost, ai)) {
                 continue;
-            } else if (sa.getApi() == ApiType.Attach
-                    && "AvoidPayingWithAttachTarget".equals(saHost.getSVar("AIPaymentPreference"))) {
-                // For cards like Genju of the Cedars, make sure we're not attaching to the same land that will
-                // be tapped to pay its own cost if there's another untapped land like that available
-                if (ma.getHostCard().equals(sa.getTargetCard())) {
-                    if (CardLists.count(ai.getCardsIn(ZoneType.Battlefield), CardPredicates.nameEquals(ma.getHostCard().getName()).and(CardPredicates.UNTAPPED)) > 1) {
-                        continue;
-                    }
-                }
             }
 
             SpellAbility paymentChoice = ma;
