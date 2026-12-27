@@ -1,6 +1,7 @@
 package forge.ai;
 
 import forge.game.Game;
+import forge.game.ability.ApiType;
 import forge.card.mana.ManaAtom;
 import forge.game.card.Card;
 import forge.game.mana.Mana;
@@ -94,6 +95,45 @@ public class AvailableActionsHumanPriceTest extends AITest {
         AssertJUnit.assertFalse("a click on Incinerate is offered its spell",
                 AvailableActions.offered(player, incinerate.getAllPossibleAbilities(player, true)).isEmpty());
     }
+    /** Genju of the Spires' "{2}: Enchanted Mountain becomes a 6/1", for {@code who}. */
+    private static SpellAbility animation(Card genju, Player who) {
+        for (SpellAbility sa : genju.getSpellAbilities()) {
+            if (sa.getApi() == ApiType.Animate) {
+                sa.setActivatingPlayer(who);
+                return sa;
+            }
+        }
+        throw new AssertionError("Genju of the Spires has no Animate ability");
+    }
+
+    /**
+     * forge-monkey 51747943940 (m-2d6f3684d37e): two Mountains pay Genju of the Spires' {2}, the one it enchants among
+     * them. The AI keeps that one out of its own payment (it would tap the creature it is making); a player may tap it.
+     */
+    @Test
+    public void aPlayerTapsTheMountainGenjuEnchantsForItsOwnAnimation() {
+        Game game = initAndCreateGame();
+        Player ai = game.getPlayers().get(1);
+        Card aiEnchanted = addCard("Mountain", ai);
+        addCard("Mountain", ai);
+        Card aiGenju = addCard("Genju of the Spires", ai);
+        aiGenju.attachToEntity(aiEnchanted, null);
+        Player player = playerSeat(game);
+        Card enchanted = addCard("Mountain", player);
+        addCard("Mountain", player);
+        Card genju = addCard("Genju of the Spires", player);
+        genju.attachToEntity(enchanted, null);
+
+        AssertJUnit.assertFalse("the AI does not tap the Mountain its Genju enchants for the Genju's own {2}",
+                ComputerUtilMana.canPayManaCost(animation(aiGenju, ai), ai, 0, false));
+        AssertJUnit.assertTrue("two Mountains pay a player's Genju, the enchanted one among them",
+                AvailableActions.affordable(animation(genju, player), player));
+        AssertJUnit.assertFalse("a click on Genju is offered its animation",
+                AvailableActions.offered(player, genju.getAllPossibleAbilities(player, true)).isEmpty());
+        AssertJUnit.assertFalse("pricing a player's Genju leaves the AI's own payment as it was",
+                ComputerUtilMana.canPayManaCost(animation(aiGenju, ai), ai, 0, false));
+    }
+
     /** The forge-monkey's deck (Red Death): each spell it could hold beside Shock, untapped Cairns and Mountain paying Incinerate. */
     @DataProvider
     public Object[][] redDeathHands() {
