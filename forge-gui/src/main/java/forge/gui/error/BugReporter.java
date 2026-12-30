@@ -23,7 +23,6 @@ import forge.gui.GuiBase;
 import forge.gui.util.SOptionPane;
 import forge.localinstance.properties.ForgePreferences;
 import forge.model.FModel;
-import forge.util.BuildInfo;
 import forge.util.Localizer;
 import io.sentry.Sentry;
 
@@ -96,22 +95,22 @@ public class BugReporter {
      * {@link forge.error.ExceptionHandler#registerErrorHandling()} cannot do this job: it needs the GUI to be set,
      * and setting the GUI can itself crash. It replaces this handler once it runs.
      */
+    /**
+     * Installs a printing handler for uncaught exceptions, and nothing else.
+     *
+     * Upstream also calls Sentry.init() here with the Forge project's own hardcoded DSN, and refills
+     * that DSN whenever external configuration leaves it empty, so nothing outside the code can switch
+     * it off. This fork is operated by someone else, and a dedicated server would post unattended crash
+     * reports to a project that never asked for them. The call is deleted outright rather than blanked:
+     * an empty DSN is exactly the case upstream re-fills. With no Sentry.init() anywhere, io.sentry's
+     * static API stays a no-op, so the breadcrumbs the game code records are collected and dropped.
+     */
     public static void initSentry() {
         Thread.setDefaultUncaughtExceptionHandler((t, ex) -> {
             System.err.println("Uncaught exception in thread " + t.getName() + ":");
             ex.printStackTrace();
             System.err.flush();
         });
-        Sentry.init(options -> {
-            options.setEnableExternalConfiguration(true);
-            options.setRelease(BuildInfo.getVersionString());
-            options.setEnvironment(System.getProperty("os.name"));
-            options.setTag("Java Version", System.getProperty("java.version"));
-            options.setShutdownTimeoutMillis(5000);
-            // these belong to sentry.properties, but somehow some OS/Zip tool discards it?
-            if (options.getDsn() == null || options.getDsn().isEmpty())
-                options.setDsn("https://87bc8d329e49441895502737c069067b@sentry.asgardsrealm.net/3");
-        }, true);
     }
 
     public static boolean isSentryEnabled() {
