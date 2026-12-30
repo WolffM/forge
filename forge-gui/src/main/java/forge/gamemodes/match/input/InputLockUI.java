@@ -50,7 +50,13 @@ public class InputLockUI implements Input {
             if ( ixCall != iCall.get() || !isActive()) {
                 return;
             }
-            controller.getGui().invokeInInputThread(showLockMessage);
+            // Its prompt walks the views: not beside an act walking them (ActGate#withViews), and not once
+            // another input has taken over
+            controller.getGui().invokeInInputThread(() -> ActGate.of(controller.getGame()).withViews(() -> {
+                if (isActive()) {
+                    showLockMessage.run();
+                }
+            }));
         }
     }
 
