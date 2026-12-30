@@ -137,7 +137,7 @@ public final class ServerGameLobby extends GameLobby implements IHasForgeLog {
     public void removeSlot(final int index) {
         if (getSlot(index) != null) {
             // Before the lobby is sent out again, which tells each client the slot it holds
-            FServerManager.getInstance().slotRemoved(index);
+            server.slotRemoved(index);
         }
         super.removeSlot(index);
     }
