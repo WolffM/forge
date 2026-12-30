@@ -2039,6 +2039,16 @@ public class AiController {
             if (SimAudit.ENABLED) {
                 SimAudit.afterChoice(game, player, chosen);
             }
+            if (chosen != null) {
+                for (final SpellAbility sa : chosen) {
+                    if (isFailedCast(sa)) {
+                        // a plan chose what was refused earlier this turn: it would be refused again, and chosen again,
+                        // up to PhaseHandler's 999 a priority (cardtable#356). Passing is what those 999 ended in
+                        forge.ai.simulation.VetoLog.note(player, "refused-play-chosen-again | " + sa.getHostCard().getName());
+                        return null;
+                    }
+                }
+            }
             return chosen;
         } catch (AITimeoutTracker.Expired e) {
             return null; // out of time: pass priority
@@ -3566,7 +3576,9 @@ public class AiController {
                     AITimeoutTracker.check();
                     game.throwIfOver();
 
-                    // checked after the alternative costs are expanded, so every list that is chosen from is covered
+                    // refused earlier this turn: handlePlayingSpellAbility refuses it again, so it is never a play.
+                    // Checked after the alternative costs are expanded, so every list that is chosen from is covered,
+                    // and before a deck's ruling (PLAY below), which skips canPlayAndPayFor
                     if (isFailedCast(sa)) {
                         continue;
                     }
