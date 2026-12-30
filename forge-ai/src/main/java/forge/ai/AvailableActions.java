@@ -489,6 +489,9 @@ public final class AvailableActions {
         final ManaConversionMatrix before = new ManaConversionMatrix();
         before.restoreColorReplacements();
         before.applyCardMatrix(pool);
+        // The price's convoke choice is recorded on the spell (CostAdjustment), and a cast that is rolled back untaps
+        // every creature recorded there (GameActionUtil); nothing is convoked by pricing, so the record is put back too.
+        final CardCollection convoked = new CardCollection(sa.getTappedForConvoke());
         try {
             ComputerUtilMana.applyManaConversions(pool, sa, player, false);
             // TODO include RemoveDeck:All when they weren't used
@@ -500,6 +503,8 @@ public final class AvailableActions {
         } finally {
             pool.restoreColorReplacements();
             pool.applyCardMatrix(before);
+            sa.clearTappedForConvoke();
+            sa.getTappedForConvoke().addAll(convoked);
         }
     }
 
