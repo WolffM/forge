@@ -3784,8 +3784,8 @@ public class Card extends GameEntity implements Comparable<Card>, IHasSVars, ITr
     }
 
     /** Every control effect on this card, by timestamp: a static ability's and a resolved effect's alike. */
-    public final java.util.NavigableMap<Long, Player> getTempControllers() {
-        return Collections.unmodifiableNavigableMap(tempControllers);
+    public final java.util.SortedMap<Long, Player> getTempControllers() {
+        return Collections.unmodifiableSortedMap(tempControllers);
     }
 
     /** The temporary control with this timestamp ends on a condition (ControlGainEffect's LoseControl$). */

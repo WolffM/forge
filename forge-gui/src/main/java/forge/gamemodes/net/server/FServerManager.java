@@ -80,7 +80,7 @@ public final class FServerManager implements IHasForgeLog, HostingServer.Server 
      * Every server hosting right now, the default one and any {@link #FServerManager() created}
      * besides it. A JVM hosting several matches runs one server per match.
      */
-    private static final Set<FServerManager> HOSTING = ConcurrentHashMap.newKeySet();
+    private static final Set<FServerManager> HOSTING = Collections.newSetFromMap(new ConcurrentHashMap<>());
     private final Map<Channel, RemoteClient> clients = new ConcurrentHashMap<>();
     private final Map<String, RemoteClient> disconnectedClients = new ConcurrentHashMap<>();
     private final Map<String, Timer> reconnectTimers = new ConcurrentHashMap<>();

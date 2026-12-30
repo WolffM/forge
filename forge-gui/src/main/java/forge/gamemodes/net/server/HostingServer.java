@@ -1,5 +1,6 @@
 package forge.gamemodes.net.server;
 
+import java.util.Collections;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -29,7 +30,7 @@ public final class HostingServer {
         boolean hosts(Game game);
     }
 
-    private static final Set<Server> ACTIVE = ConcurrentHashMap.newKeySet();
+    private static final Set<Server> ACTIVE = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
     private HostingServer() {
     }
