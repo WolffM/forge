@@ -41,6 +41,7 @@ import forge.game.zone.ZoneType;
 import forge.item.IPaperCard;
 import forge.item.PaperCard;
 import forge.item.PaperToken;
+import forge.util.Base64Coder;
 import forge.util.TextUtil;
 import forge.util.collect.FCollectionView;
 import org.apache.commons.lang3.StringUtils;
@@ -384,7 +385,7 @@ public class GameState {
             params.append(e.getKey()).append("$ ").append(e.getValue());
         }
         return host.getId() + "|P" + host.getGame().getPlayers().indexOf(activator) + "|" + kind + "|" + t.isIntrinsic() + "|"
-                + String.join(",", remembered) + "|" + Base64.getEncoder().encodeToString(params.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                + String.join(",", remembered) + "|" + new String(Base64Coder.encode(params.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
 
     /** Register every {@code delayedtrigger=} line again, on the cards this text just made. */
@@ -403,7 +404,7 @@ public class GameState {
                 continue;
             }
             final Player activator = parsePlayerString(game, f[1]);
-            final String params = new String(Base64.getDecoder().decode(f[5]), java.nio.charset.StandardCharsets.UTF_8);
+            final String params = new String(Base64Coder.decode(f[5]), java.nio.charset.StandardCharsets.UTF_8);
             final Trigger t = TriggerHandler.parseTrigger(params, host, Boolean.parseBoolean(f[3]));
             final SpellAbility spawn = AbilityFactory.getAbility("DB$ DelayedTrigger | " + params, host);
             spawn.setActivatingPlayer(activator);
@@ -723,11 +724,11 @@ public class GameState {
     }
 
     private static String base64(final String s) {
-        return Base64.getEncoder().encodeToString(s.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return new String(Base64Coder.encode(s.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
 
     private static String unbase64(final String s) {
-        return new String(Base64.getDecoder().decode(s), java.nio.charset.StandardCharsets.UTF_8);
+        return new String(Base64Coder.decode(s), java.nio.charset.StandardCharsets.UTF_8);
     }
 
     /** Make every {@code effect=} line's card again, from its ability on the card this text just made, and put it in its owner's command zone. */
