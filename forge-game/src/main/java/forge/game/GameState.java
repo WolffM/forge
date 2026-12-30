@@ -1069,6 +1069,9 @@ public class GameState {
             if (c.isMonstrous()) {
                 newText.append("|Monstrous");
             }
+            if (c.isDiving()) {
+                newText.append("|Diving");
+            }
             if (c.isPhasedOut()) {
                 newText.append("|PhasedOut:");
                 newText.append(getPlayerString(c.getPhasedOut()));
@@ -2229,6 +2232,8 @@ public class GameState {
                     c.setSuspected(true);
                 } else if (info.startsWith("Monstrous")) {
                     c.setMonstrous(true);
+                } else if (info.startsWith("Diving")) {
+                    c.setDiving(true);
                 } else if (info.startsWith("PhasedOut")) {
                     String tgt = info.substring(info.indexOf(':') + 1);
                     c.setPhasedOut(parsePlayerString(player.getGame(), tgt));
