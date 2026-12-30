@@ -134,6 +134,129 @@ public class AvailableActionsHumanPriceTest extends AITest {
                 ComputerUtilMana.canPayManaCost(animation(aiGenju, ai), ai, 0, false));
     }
 
+    /** {@link #playerSeat} in its own second main phase, after combat. */
+    private static Player playerSeatAfterCombat(Game game) {
+        final Player p = playerSeat(game);
+        game.getPhaseHandler().devModeSet(PhaseType.MAIN2, p);
+        return p;
+    }
+
+    private static Card untapped(Card c) {
+        c.setSickness(false);
+        return c;
+    }
+
+    private static Card tapped(Card c) {
+        c.setTapped(true);
+        return c;
+    }
+
+    /** Wall of Roots with its once-a-turn "Put a -0/-1 counter on this creature: Add {G}" already used. */
+    private Card spentWallOfRoots(Player p) {
+        final Card wall = untapped(addCard("Wall of Roots", p));
+        for (SpellAbility ma : wall.getManaAbilities()) {
+            ma.setActivatingPlayer(p);
+            wall.addAbilityActivated(ma);
+        }
+        return wall;
+    }
+
+    /**
+     * forge-monkey 52590166386 (m-73f4c6d7c1e6, release v0.97.0): after combat, with {G} floating from Wall of Roots,
+     * the untapped Wall and Strangleroot Geist convoke the rest of Chord of Calling's {G}{G}{G} (X = 0). The AI's own
+     * convoke keeps a creature with a mana ability out, and in its own turn a likely blocker, so it prices the spell
+     * unaffordable; a player may tap either in the payment input.
+     */
+    @Test
+    public void floatingGreenAndTwoUntappedCreaturesConvokeChordOfCalling() {
+        Game game = initAndCreateGame();
+        Player ai = game.getPlayers().get(1);
+        untapped(addCard("Western Paladin", ai));
+        Player player = playerSeatAfterCombat(game);
+        tapped(addCard("Birds of Paradise", player));
+        tapped(addCard("Ignoble Hierarch", player));
+        tapped(addCard("Overgrown Tomb", player));
+        Card wall = spentWallOfRoots(player);
+        untapped(addCard("Strangleroot Geist", player));
+        player.getManaPool().addMana(new Mana((byte) ManaAtom.GREEN, wall, null, player));
+        Card chord = addCardToZone("Chord of Calling", player, ZoneType.Hand);
+
+        AssertJUnit.assertTrue("{G} floating, Wall of Roots and Strangleroot Geist pay Chord of Calling with X = 0",
+                AvailableActions.affordable(cast(chord, player), player));
+        AssertJUnit.assertFalse("a click on Chord of Calling is offered its spell",
+                AvailableActions.offered(player, chord.getAllPossibleAbilities(player, true)).isEmpty());
+        AssertJUnit.assertTrue("the highlight lights it", AvailableActions.collectActionable(player, 5000).contains(chord.getView()));
+        AssertJUnit.assertTrue("pricing it convokes nothing for real", cast(chord, player).getTappedForConvoke().isEmpty()
+                && !wall.isTapped());
+    }
+
+    /** Three untapped creatures, in a player's own turn after combat with the opponent's creatures able to attack back, convoke {G}{G}{G}. */
+    @Test
+    public void aPlayersLikelyBlockersConvoke() {
+        Game game = initAndCreateGame();
+        Player ai = game.getPlayers().get(1);
+        untapped(addCard("Western Paladin", ai));
+        untapped(addCard("Grizzly Bears", ai));
+        Player player = playerSeatAfterCombat(game);
+        for (int i = 0; i < 3; i++) {
+            untapped(addCard("Grizzly Bears", player));
+        }
+        Card chord = addCardToZone("Chord of Calling", player, ZoneType.Hand);
+
+        for (int i = 0; i < 20; i++) {
+            AssertJUnit.assertTrue("three Grizzly Bears convoke Chord of Calling (try " + i + ")",
+                    AvailableActions.affordable(cast(chord, player), player));
+        }
+    }
+
+    /** A creature convoked is tapped by the convoke, so its {T} mana does not pay as well: Birds of Paradise and a Forest are two mana, not three. */
+    @Test
+    public void aConvokedCreaturesManaIsNotCountedTwice() {
+        Game game = initAndCreateGame();
+        Player player = playerSeatAfterCombat(game);
+        untapped(addCard("Birds of Paradise", player));
+        addCard("Forest", player);
+        Card chord = addCardToZone("Chord of Calling", player, ZoneType.Hand);
+        Card bears = addCardToZone("Grizzly Bears", player, ZoneType.Hand);
+
+        AssertJUnit.assertFalse("Birds of Paradise and a Forest do not pay {G}{G}{G}",
+                AvailableActions.affordable(cast(chord, player), player));
+        AssertJUnit.assertTrue("but they pay {1}{G}", AvailableActions.affordable(cast(bears, player), player));
+    }
+
+    /** Birds of Paradise taps for the {W} only it can make while three green creatures convoke the {3}: Conclave Tribunal's {3}{W}. */
+    @Test
+    public void aManaCreatureLeftOutOfTheConvokePaysTheColourOnlyItMakes() {
+        Game game = initAndCreateGame();
+        Player player = playerSeatAfterCombat(game);
+        untapped(addCard("Birds of Paradise", player));
+        untapped(addCard("Grizzly Bears", player));
+        untapped(addCard("Grizzly Bears", player));
+        untapped(addCard("Grizzly Bears", player));
+        Card tribunal = addCardToZone("Conclave Tribunal", player, ZoneType.Hand); // {3}{W}, convoke
+
+        AssertJUnit.assertTrue("Birds' {W} and three convoking Bears pay Conclave Tribunal",
+                AvailableActions.affordable(cast(tribunal, player), player));
+    }
+
+    /** The AI's own convoke is unchanged: it keeps Wall of Roots, a creature with a mana ability, out of it. */
+    @Test
+    public void theAisOwnConvokeKeepsItsManaCreatureOut() {
+        Game game = initAndCreateGame();
+        Player ai = game.getPlayers().get(1);
+        game.getPhaseHandler().devModeSet(PhaseType.MAIN2, ai);
+        Card wall = spentWallOfRoots(ai);
+        ai.getManaPool().addMana(new Mana((byte) ManaAtom.GREEN, wall, null, ai));
+        untapped(addCard("Grizzly Bears", ai));
+        Card chord = addCardToZone("Chord of Calling", ai, ZoneType.Hand);
+
+        AssertJUnit.assertFalse("the AI does not convoke its Wall of Roots", ComputerUtilMana.canPayManaCost(cast(chord, ai), ai, 0, false));
+        Player player = playerSeatAfterCombat(game);
+        AvailableActions.collectActionable(player, 5000);
+        AssertJUnit.assertFalse("pricing a player's spells leaves the AI's own convoke as it was",
+                ComputerUtilMana.canPayManaCost(cast(chord, ai), ai, 0, false));
+    }
+
     /** The forge-monkey's deck (Red Death): each spell it could hold beside Shock, untapped Cairns and Mountain paying Incinerate. */
     @DataProvider
     public Object[][] redDeathHands() {
