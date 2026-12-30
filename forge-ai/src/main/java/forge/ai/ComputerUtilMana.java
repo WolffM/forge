@@ -1158,7 +1158,10 @@ public class ComputerUtilMana {
                     saExcludeList.add(saPayment);
                     continue;
                 }
-                if (test && !hasFreeSourceForActivationCost(saPayment, sourcesForShards)) {
+                // a player's price has the look-ahead above, which also counts the mana already floating; the
+                // free-source test counts only sources, so it refused Graven Cairns' {B/R} filter for Dauthi
+                // Slayer with a Mountain's {R} in the pool to pay it
+                if (test && !PRICING_FOR_A_PLAYER.get() && !hasFreeSourceForActivationCost(saPayment, sourcesForShards)) {
                     saExcludeList.add(saPayment);
                     continue;
                 }
