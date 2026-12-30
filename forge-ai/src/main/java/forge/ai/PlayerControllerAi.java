@@ -1843,13 +1843,19 @@ public class PlayerControllerAi extends PlayerController {
     @Override
     public Map<Card, ManaCostShard> chooseCardsForConvokeOrImprovise(SpellAbility sa, ManaCost manaCost, CardCollectionView untappedCards, boolean artifacts, boolean creatures, Integer maxReduction) {
         final Player ai = sa.getActivatingPlayer();
+        if (creatures && !artifacts && ComputerUtilMana.isPricingForAPlayer()) {
+            return convokeForAPlayersPrice(sa, manaCost, untappedCards);
+        }
         final PhaseHandler ph = ai.getGame().getPhaseHandler();
         // Filter out mana sources that will interfere with payManaCost()
         CardCollection untapped = CardLists.filter(untappedCards, c -> c.getManaAbilities().isEmpty());
 
-        // before the AI attacks, any of its creatures may still be needed for combat, so they pay last
+        // before the AI attacks, any of its creatures may still be needed for combat, so they pay last;
+        // a player's price (improvise, waterbend) keeps nothing back for combat
         final CardCollection kept = new CardCollection();
-        if (ph.isPlayerTurn(ai) && ph.getPhase().isBefore(PhaseType.COMBAT_DECLARE_ATTACKERS)) {
+        if (ComputerUtilMana.isPricingForAPlayer()) {
+            // a player may tap any of them
+        } else if (ph.isPlayerTurn(ai) && ph.getPhase().isBefore(PhaseType.COMBAT_DECLARE_ATTACKERS)) {
             kept.addAll(CardLists.filter(untapped, CardPredicates.CREATURES));
             untapped.removeAll(kept);
         } else if (ph.isPlayerTurn(ai) || ph.getPhase().isBefore(PhaseType.COMBAT_DECLARE_BLOCKERS)) {
@@ -1940,6 +1946,47 @@ public class PlayerControllerAi extends PlayerController {
             }
         }
         return chosen;
+    }
+
+    /**
+     * The creatures a player's price convokes with ({@link ComputerUtilMana#isPricingForAPlayer}): a player may tap any
+     * untapped creature in the payment input, so none is kept back for combat or as a likely blocker, as the AI's own
+     * choice does (that choice reads a random trade-block roll, so the highlight and the click could price one board
+     * apart), and a creature with a mana ability convokes too. While the rest is not payable, the creatures with a mana
+     * ability are given back to the mana payment one at a time, then the others (a cost that taps creatures for mana,
+     * Heritage Druid's). The payer leaves a convoked creature's {T} mana out ({@code ComputerUtilMana.chooseManaAbility}),
+     * so nothing is counted twice.
+     */
+    private static Map<Card, ManaCostShard> convokeForAPlayersPrice(final SpellAbility sa, final ManaCost manaCost, final CardCollectionView untappedCards) {
+        final Player ai = sa.getActivatingPlayer();
+        final CardCollection candidates = new CardCollection(untappedCards);
+        final List<Card> manaCreatures = CardLists.filter(candidates, c -> !c.getManaAbilities().isEmpty());
+        Map<Card, ManaCostShard> chosen = Map.of();
+        for (int given = 0; given <= manaCreatures.size(); given++) {
+            if (given > 0) {
+                candidates.remove(manaCreatures.get(given - 1));
+            }
+            chosen = ComputerUtilMana.getConvokeOrImproviseFromList(manaCost, new CardCollection(candidates), false, true);
+            if (canPayWithConvokeSelection(sa, rest(manaCost, chosen), ai, chosen.keySet())) {
+                return chosen;
+            }
+        }
+        final Map<Card, ManaCostShard> fewer = new HashMap<>(chosen);
+        for (final Card c : new ArrayList<>(chosen.keySet())) {
+            fewer.remove(c);
+            if (canPayWithConvokeSelection(sa, rest(manaCost, fewer), ai, fewer.keySet())) {
+                return fewer;
+            }
+        }
+        return chosen;
+    }
+
+    private static ManaCostBeingPaid rest(final ManaCost manaCost, final Map<Card, ManaCostShard> convoked) {
+        final ManaCostBeingPaid rest = new ManaCostBeingPaid(manaCost);
+        for (final ManaCostShard shard : convoked.values()) {
+            rest.decreaseShard(shard, 1);
+        }
+        return rest;
     }
 
     private static boolean hasTapTypeManaAbility(final Player ai) {

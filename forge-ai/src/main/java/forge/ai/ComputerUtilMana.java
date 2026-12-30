@@ -77,6 +77,11 @@ public class ComputerUtilMana {
         }
     }
 
+    /** Whether a player's price is being taken now (see {@link #PRICING_FOR_A_PLAYER}). */
+    static boolean isPricingForAPlayer() {
+        return PRICING_FOR_A_PLAYER.get();
+    }
+
     /** Whether the payer leaves out a mana ability because the AI would not play its sub-ability: never for a player. */
     private static boolean aiDeclines(final Player ai, final AbilitySub sub) {
         return !PRICING_FOR_A_PLAYER.get() && !SpellApiToAi.Converter.get(sub).chkDrawbackWithSubs(ai, sub).willingToPlay();
@@ -602,6 +607,11 @@ public class ComputerUtilMana {
             }
 
             if (ma.getPayCosts().hasTapCost() && AiCardMemory.isRememberedCard(ai, ma.getHostCard(), MemorySet.PAYS_TAP_COST)) {
+                continue;
+            }
+
+            // a creature the price convokes with is tapped by the convoke, so its {T} mana is not also counted
+            if (PRICING_FOR_A_PLAYER.get() && ma.getPayCosts().hasTapCost() && sa.getTappedForConvoke().contains(ma.getHostCard())) {
                 continue;
             }
 
