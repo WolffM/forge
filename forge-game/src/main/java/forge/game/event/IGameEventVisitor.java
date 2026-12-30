@@ -6,6 +6,7 @@ public interface IGameEventVisitor<T> {
     default T visit(GameEventBlockersDeclared event) { return null; }
     default T visit(GameEventCardDamaged event) { return null; }
     default T visit(GameEventCardDestroyed event) { return null; }
+    default T visit(GameEventCardDied event) { return null; }
     default T visit(GameEventCardAttachment event) { return null; }
     default T visit(GameEventCardChangeZone event) { return null; }
     default T visit(GameEventCardModeChosen event) { return null; }
