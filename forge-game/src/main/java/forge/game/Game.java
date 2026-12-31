@@ -26,6 +26,7 @@ import com.google.common.collect.Sets;
 import com.google.common.collect.Table;
 import com.google.common.eventbus.EventBus;
 import forge.GameCommand;
+import forge.StaticData;
 import forge.card.CardRarity;
 import forge.card.CardStateName;
 import forge.game.ability.AbilityKey;
@@ -48,6 +49,9 @@ import forge.game.trigger.TriggerHandler;
 import forge.game.trigger.TriggerType;
 import forge.game.undo.UndoManager;
 import forge.game.zone.*;
+import forge.item.BoosterPack;
+import forge.item.PaperCard;
+import forge.item.SealedTemplate;
 import forge.trackable.Tracker;
 import forge.util.*;
 import forge.util.collect.FCollection;
@@ -57,6 +61,7 @@ import org.tinylog.TaggedLogger;
 
 import java.util.*;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * Represents the state of a <i>single game</i>, a new instance is created for each game.
@@ -238,6 +243,29 @@ public class Game {
 
     public UndoManager getUndoManager() {
         return undoManager;
+    }
+
+    /**
+     * Where "open a sealed Magic booster pack" (Booster Tutor, MakeCardEffect's Booster$) gets its pack.
+     * Null, or a source that gives nothing, opens a random booster of a random edition; a host playing
+     * a limited format (a cube draft) sets the pack its format opens.
+     */
+    private Supplier<List<PaperCard>> boosterSource;
+
+    public void setBoosterSource(final Supplier<List<PaperCard>> source) {
+        boosterSource = source;
+    }
+
+    public List<PaperCard> openBooster() {
+        if (boosterSource != null) {
+            final List<PaperCard> pack = boosterSource.get();
+            if (pack != null && !pack.isEmpty()) {
+                return pack;
+            }
+        }
+        StaticData.instance().ensureAllCardsLoaded();
+        final SealedTemplate booster = Aggregates.random(StaticData.instance().getBoosters());
+        return new BoosterPack(booster.getEdition(), booster).getCards();
     }
 
     public void stashGameState() {

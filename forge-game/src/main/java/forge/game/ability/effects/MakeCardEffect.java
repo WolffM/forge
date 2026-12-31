@@ -79,9 +79,7 @@ public class MakeCardEffect extends SpellAbilityEffect {
             } else if (sa.hasParam("Choices")) {
                 faces.addAll(parseFaces(sa, "Choices"));
             } else if (sa.hasParam("Booster")) {
-                StaticData.instance().ensureAllCardsLoaded();
-                SealedTemplate booster = Aggregates.random(StaticData.instance().getBoosters());
-                pack = new BoosterPack(booster.getEdition(), booster).getCards();
+                pack = game.openBooster();
                 for (PaperCard pc : pack) {
                     ICardFace face = pc.getRules().getMainPart();
                     if (face != null)
