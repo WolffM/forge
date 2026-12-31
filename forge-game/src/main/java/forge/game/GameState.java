@@ -9,10 +9,15 @@ import com.google.common.collect.Multiset;
 
 import forge.GameCommand;
 import forge.StaticData;
+import forge.card.CardChangedType;
 import forge.card.CardEdition;
 import forge.card.CardStateName;
+import forge.card.CardType;
+import forge.card.CardTypeView;
+import forge.card.ColorSet;
 import forge.card.GamePieceType;
 import forge.card.MagicColor;
+import forge.card.RemoveType;
 import forge.card.mana.ManaAtom;
 import forge.game.ability.AbilityFactory;
 import forge.game.ability.ApiType;
@@ -26,6 +31,8 @@ import forge.game.combat.Combat;
 import forge.game.combat.CombatUtil;
 import forge.game.event.GameEventAttackersDeclared;
 import forge.game.event.GameEventCombatChanged;
+import forge.game.keyword.KeywordInterface;
+import forge.game.keyword.KeywordsChange;
 import forge.game.mana.ManaPool;
 import forge.game.phase.PhaseType;
 import forge.game.player.Player;
@@ -45,6 +52,7 @@ import forge.util.Base64Coder;
 import forge.util.TextUtil;
 import forge.util.collect.FCollectionView;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.tuple.Pair;
 
 import java.io.BufferedReader;
 import java.io.InputStream;
@@ -105,6 +113,10 @@ public class GameState {
     private final Map<Card, Card> cardAttackMap = new HashMap<>();
     /** Each card's BaseController:, GainedControl: and ControlUntil: entries, in written order, put on by handleControlLayers. */
     private final Map<Card, List<String>> cardToControl = new HashMap<>();
+    /** Each card's {@code Changes:} entries ({@link #changeEntry}), put on once every card is in its zone by {@link #handleCardChanges}. */
+    private final Map<Card, List<String>> cardToChanges = new HashMap<>();
+    /** Each timestamp of a carried change on the battlefield, as the text is written, by its place among them: what {@code Changes:} writes instead. */
+    private final Map<Long, Integer> changeRanks = new HashMap<>();
 
     private final Map<Card, String> cardToScript = new HashMap<>();
 
@@ -163,6 +175,14 @@ public class GameState {
      * only with a round trip that proves it.
      */
     private static final Set<String> CARRIED_EFFECTS = Set.of("commander", "monarch", "initiative", "speed", "radiation");
+
+    /**
+     * The layer tables ({@link Card#getLayerChanges}) whose resolved effects' entries a permanent's {@code Changes:} writes: a
+     * new name, types, keywords (hidden ones too), colours, a set power and toughness, and a boost to them. Earthbend makes a
+     * land a 0/0 creature with haste in three of them; Awaken, an animated land and a permanent pump do the same. A statics'
+     * entry is not written (its static gives it again). Every other table's resolved entry is named by {@link #unwritten}.
+     */
+    private static final Set<String> CARRIED_LAYERS = Set.of("names", "types", "keywords", "hiddenKeywords", "colors", "newPT", "boostPT");
 
     private boolean removeSummoningSickness = false;
 
@@ -331,6 +351,13 @@ public class GameState {
             }
             markPlaces(game, ids(f.get("until")));
         }
+        // A carried change takes a new timestamp back on restore: its place among them is written, so it keeps its order.
+        changeRanks.clear();
+        final TreeSet<Long> changeStamps = new TreeSet<>();
+        for (Card c : game.getCardsIncludePhasingIn(ZoneType.Battlefield)) {
+            for (Card.LayerChange ch : resolvedChanges(c)) if (CARRIED_LAYERS.contains(ch.table())) changeStamps.add(ch.timestamp());
+        }
+        for (long ts : changeStamps) changeRanks.put(ts, changeRanks.size());
         for (ZoneType zone : ZONES.keySet()) {
             // Init texts to empty, so that restoring will clear the state
             // if the zone had no cards in it (e.g. empty hand).
@@ -370,6 +397,10 @@ public class GameState {
         if (host.isToken() || host.getPaperCard() == null) return null;
         final String execute = t.getParam("Execute");
         if (execute != null && !host.hasSVar(execute)) return null;
+        // A trigger an effect built with its ability in hand (Earthbend's "return it to the battlefield tapped") names no
+        // SVar: its ability is written beside it, or the trigger is not written at all.
+        final String overriding = execute == null && t.getOverridingAbility() != null ? abilityText(t.getOverridingAbility(), host) : "";
+        if (overriding == null) return null;
         final List<String> remembered = new ArrayList<>();
         for (Object o : t.getTriggerRemembered()) {
             if (o instanceof Card c && c.getZone() != null && ZONES.containsKey(c.getZone().getZoneType()) && !c.isToken() && c.getPaperCard() != null) remembered.add("c" + c.getId());
@@ -385,7 +416,24 @@ public class GameState {
             params.append(e.getKey()).append("$ ").append(e.getValue());
         }
         return host.getId() + "|P" + host.getGame().getPlayers().indexOf(activator) + "|" + kind + "|" + t.isIntrinsic() + "|"
-                + String.join(",", remembered) + "|" + new String(Base64Coder.encode(params.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                + String.join(",", remembered) + "|" + new String(Base64Coder.encode(params.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                + (overriding.isEmpty() ? "" : "|" + new String(Base64Coder.encode(overriding.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+    }
+
+    /**
+     * An ability as the text {@link AbilityFactory#getAbility} makes it again on {@code host}, or null when that would not be
+     * this ability: one with a sub-ability, or an SVar of its own the host does not hold as it does.
+     */
+    private static String abilityText(final SpellAbility sa, final Card host) {
+        if (sa.getSubAbility() != null) return null;
+        if (AbilityFactory.AbilityRecordType.getRecordType(sa.getMapParams()) == null) return null;
+        for (Entry<String, String> v : sa.getSVars().entrySet()) if (!v.getValue().equals(host.getSVar(v.getKey()))) return null;
+        final StringBuilder text = new StringBuilder();
+        for (Entry<String, String> e : sa.getMapParams().entrySet()) {
+            if (text.length() > 0) text.append(" | ");
+            text.append(e.getKey()).append("$ ").append(e.getValue());
+        }
+        return text.toString();
     }
 
     /** Register every {@code delayedtrigger=} line again, on the cards this text just made. */
@@ -417,8 +465,9 @@ public class GameState {
                     else if (r.startsWith("i")) t.addRemembered(Integer.parseInt(r.substring(1)));
                 }
             }
-            if (t.hasParam("Execute")) {
-                final SpellAbility exec = AbilityFactory.getAbility(host.getSVar(t.getParam("Execute")), host);
+            if (t.hasParam("Execute") || f.length > 6) {
+                final String text = f.length > 6 ? new String(Base64Coder.decode(f[6]), java.nio.charset.StandardCharsets.UTF_8) : host.getSVar(t.getParam("Execute"));
+                final SpellAbility exec = AbilityFactory.getAbility(text, host);
                 exec.setActivatingPlayer(activator);
                 t.setOverridingAbility(exec);
             }
@@ -816,6 +865,8 @@ public class GameState {
                     final List<String> why = new ArrayList<>();
                     if (tokenCopyParams(c, why) == null) kinds.add("token" + named(c, why));
                 }
+                // A card the text writes as a card: the effect cards above are made again from what made them, changes and all.
+                if (managed == null && !(c instanceof DetachedCardEffect) && (c.isToken() || c.getPaperCard() != null)) changesUnwritten(c, zone, kinds);
                 if (zone == ZoneType.Battlefield) {
                     for (long ts : c.getTempControllers().keySet()) {
                         final Card.ControlCondition until = c.getControlCondition(ts);
@@ -1166,6 +1217,16 @@ public class GameState {
                 newText.append("|MergedCards:").append(TextUtil.join(mergedCardNames, ","));
             }
 
+            final List<String> changes = new ArrayList<>();
+            for (Card.LayerChange ch : resolvedChanges(c)) {
+                if (!CARRIED_LAYERS.contains(ch.table())) continue;
+                final String entry = changeEntry(ch, new ArrayList<>());
+                if (entry != null) changes.add(changeRanks.get(ch.timestamp()) + " " + entry);
+            }
+            if (!changes.isEmpty()) {
+                newText.append("|Changes:").append(URLEncoder.encode(String.join("\n", changes), StandardCharsets.UTF_8));
+            }
+
             if (c.getClassLevel() > 1) {
                 newText.append("|ClassLevel:").append(c.getClassLevel());
             }
@@ -1418,6 +1479,7 @@ public class GameState {
         cardToScript.clear();
         cardAttackMap.clear();
         cardToControl.clear();
+        cardToChanges.clear();
 
         int playerTurn = playerStates.indexOf(getPlayerState(tChangePlayer));
         Player newPlayerTurn = game.getPlayers().get(playerTurn);
@@ -1444,6 +1506,7 @@ public class GameState {
         handleEffects(game);
         handleReturns(game);
         handleControlLayers(game);
+        handleCardChanges(game);
         handleCardAttachments();
         handleChosenEntities();
         handleRememberedEntities();
@@ -1567,6 +1630,174 @@ public class GameState {
             }
             game.getAction().controllerChangeZoneCorrection(c);
         }
+    }
+
+    /**
+     * Each card's {@code Changes:}, once every card is in its zone, in the order they were written across the board: every
+     * entry of one place takes one new timestamp (Earthbend's 0/0, Creature and haste share one), each newer than the last
+     * and than any static's on a card this text made (its host's layer timestamp), as the game had them.
+     */
+    private void handleCardChanges(final Game game) {
+        final List<Pair<Card, String>> all = new ArrayList<>();
+        for (Entry<Card, List<String>> e : cardToChanges.entrySet()) for (String entry : e.getValue()) all.add(Pair.of(e.getKey(), entry));
+        all.sort(Comparator.comparingInt(p -> Integer.parseInt(p.getRight().substring(0, p.getRight().indexOf(' ')))));
+        final Map<Integer, Long> stamps = new HashMap<>();
+        for (Pair<Card, String> p : all) {
+            final String entry = p.getRight();
+            final int space = entry.indexOf(' ');
+            final long ts = stamps.computeIfAbsent(Integer.parseInt(entry.substring(0, space)), k -> game.getNextTimestamp());
+            applyChange(p.getLeft(), entry.substring(space + 1), ts);
+        }
+        for (Card c : cardToChanges.keySet()) {
+            c.updateTypesForView();
+            c.updatePTforView();
+            c.updateKeywords();
+            c.updateColorForView();
+            c.updateNameforView();
+        }
+    }
+
+    /** Put one {@link #changeEntry} back on {@code c} at {@code ts}, as the effect that made it did. */
+    private static void applyChange(final Card c, final String entry, final long ts) {
+        final String[] words = entry.split(" ", -1);
+        final Map<String, String> f = new HashMap<>();
+        for (int i = 1; i < words.length; i++) {
+            final int eq = words[i].indexOf('=');
+            f.put(words[i].substring(0, eq), words[i].substring(eq + 1));
+        }
+        switch (words[0]) {
+            case "names" -> c.addChangedName(f.get("name").isEmpty() ? null : decoded(f.get("name")).get(0), Boolean.parseBoolean(f.get("nonlegendary")), ts, 0);
+            case "types" -> {
+                final Set<RemoveType> remove = EnumSet.noneOf(RemoveType.class);
+                for (String r : decoded(f.get("rm"))) remove.add(RemoveType.valueOf(r));
+                c.addChangedCardTypes(f.get("add").equals("-") ? null : new CardType(decoded(f.get("add")), true),
+                        f.get("remove").equals("-") ? null : new CardType(decoded(f.get("remove")), true),
+                        Boolean.parseBoolean(f.get("allcreaturetypes")), remove, ts, 0, false, false);
+            }
+            case "keywords" -> c.addChangedCardKeywords(decoded(f.get("add")), decoded(f.get("remove")), Boolean.parseBoolean(f.get("all")), ts, null, false);
+            case "hiddenKeywords" -> c.addHiddenExtrinsicKeywords(ts, 0, decoded(f.get("kw")));
+            case "colors" -> c.addColor(ColorSet.fromMask(Integer.parseInt(f.get("mask"))), Boolean.parseBoolean(f.get("additional")), ts, null);
+            case "newPT" -> c.addNewPT(f.get("p").isEmpty() ? null : Integer.valueOf(f.get("p")), f.get("t").isEmpty() ? null : Integer.valueOf(f.get("t")), ts, 0, false, false);
+            case "boostPT" -> c.addPTBoost(Integer.parseInt(f.get("p")), Integer.parseInt(f.get("t")), ts, 0);
+            default -> System.err.println("ERROR: " + c + " has a change this text does not know: " + entry);
+        }
+    }
+
+    /** A list as one word: each item URL-encoded, comma-joined. */
+    private static String encoded(final Iterable<String> items) {
+        final List<String> out = new ArrayList<>();
+        for (String s : items) out.add(URLEncoder.encode(s, StandardCharsets.UTF_8));
+        return String.join(",", out);
+    }
+
+    private static List<String> decoded(final String word) {
+        final List<String> out = new ArrayList<>();
+        if (word == null || word.isEmpty()) return out;
+        for (String s : word.split(",", -1)) out.add(URLDecoder.decode(s, StandardCharsets.UTF_8));
+        return out;
+    }
+
+    /** {@code c}'s layer entries no static keeps: what resolved effects (Earthbend, Awaken, a permanent pump) did to it, oldest first. */
+    private static List<Card.LayerChange> resolvedChanges(final Card c) {
+        final List<Card.LayerChange> out = new ArrayList<>();
+        for (Card.LayerChange ch : c.getLayerChanges()) if (ch.staticId() == 0) out.add(ch);
+        out.sort(Comparator.comparingLong(Card.LayerChange::timestamp).thenComparing(Card.LayerChange::table));
+        return out;
+    }
+
+    /**
+     * One resolved change as a {@code Changes:} entry, {@code <table> <key>=<value> ...}, without its place; null, once
+     * {@code why} says so, when the entry cannot say it again: a keyword removed as one instance of several, a type that
+     * adds every creature type (a copy's, which no type word names).
+     */
+    private static String changeEntry(final Card.LayerChange ch, final List<String> why) {
+        final Object v = ch.change();
+        switch (ch.table()) {
+            case "names": {
+                final Card.CardChangedName n = (Card.CardChangedName) v;
+                return "names name=" + (n.newName() == null ? "" : encoded(List.of(n.newName()))) + " nonlegendary=" + n.addNonLegendaryCreatureNames();
+            }
+            case "types": {
+                if (!(v instanceof CardChangedType t)) return whyNull(why, "a type change of its own kind");
+                if (t.addType() != null && (t.addType().hasAllCreatureTypes() || t.addType().getExcludedCreatureSubTypes().iterator().hasNext())) return whyNull(why, "a type of every creature type");
+                final List<String> rm = new ArrayList<>();
+                for (RemoveType r : t.remove()) rm.add(r.name());
+                return "types add=" + typeWord(t.addType()) + " remove=" + typeWord(t.removeType()) + " allcreaturetypes=" + t.addAllCreatureTypes() + " rm=" + encoded(rm);
+            }
+            case "keywords": {
+                final KeywordsChange k = (KeywordsChange) v;
+                if (!k.getRemovedKeywordInstances().isEmpty()) return whyNull(why, "a keyword removed as one instance");
+                final List<String> add = new ArrayList<>();
+                for (KeywordInterface kw : k.getKeywords()) add.add(kw.getOriginal());
+                return "keywords add=" + encoded(add) + " remove=" + encoded(k.getRemoveKeywords()) + " all=" + k.isRemoveAllKeywords();
+            }
+            case "hiddenKeywords": {
+                @SuppressWarnings("unchecked") final List<String> kws = (List<String>) v;
+                return "hiddenKeywords kw=" + encoded(kws);
+            }
+            case "colors": {
+                final Card.CardColor col = (Card.CardColor) v;
+                return "colors mask=" + col.color().getColor() + " additional=" + col.additional();
+            }
+            case "newPT": case "boostPT": {
+                @SuppressWarnings("unchecked") final Pair<Integer, Integer> pt = (Pair<Integer, Integer>) v;
+                return ch.table() + " p=" + (pt.getLeft() == null ? "" : pt.getLeft()) + " t=" + (pt.getRight() == null ? "" : pt.getRight());
+            }
+            default:
+                return whyNull(why, ch.table() + " is not written");
+        }
+    }
+
+    /** A type as one word, its core types, supertypes and subtypes; {@code -} for none. */
+    private static String typeWord(final CardTypeView t) {
+        if (t == null) return "-";
+        final List<String> all = new ArrayList<>();
+        for (CardType.CoreType ct : t.getCoreTypes()) all.add(ct.name());
+        for (CardType.Supertype st : t.getSupertypes()) all.add(st.name());
+        all.addAll(t.getSubtypes());
+        return encoded(all);
+    }
+
+    /**
+     * What a card holds that its {@code Changes:} cannot say ({@link #unwritten}): a resolved change outside the
+     * battlefield (where a new object would have none) or in a table no entry writes (abilities gained, a text change),
+     * one {@link #changeEntry} refuses, a bestowed Aura's (its bestowal is not written), a perpetual change (Alchemy's, kept
+     * apart from the tables), and a change a static outranked by being newer when either of the two depends on order: a
+     * restore puts every resolved change back newer than every static.
+     */
+    private static void changesUnwritten(final Card c, final ZoneType zone, final Set<String> kinds) {
+        if (c.hasPerpetual()) kinds.add("perpetual(" + c.getName() + ")");
+        final List<Card.LayerChange> resolved = resolvedChanges(c);
+        if (resolved.isEmpty()) return;
+        if (zone != ZoneType.Battlefield) {
+            kinds.add("card-change(" + c.getName() + ": " + resolved.get(0).table() + " in " + zone.name().toLowerCase() + ")");
+            return;
+        }
+        if (c.isBestowed()) kinds.add("card-change(" + c.getName() + ": bestowed)");
+        for (Card.LayerChange ch : resolved) {
+            final List<String> why = new ArrayList<>();
+            if (!CARRIED_LAYERS.contains(ch.table()) || changeEntry(ch, why) == null) {
+                kinds.add("card-change" + named(c, why.isEmpty() ? List.of(ch.table() + " is not written") : why));
+                continue;
+            }
+            for (Card.LayerChange st : c.getLayerChanges()) {
+                if (st.staticId() != 0 && st.table().equals(ch.table()) && st.timestamp() > ch.timestamp() && !(commutes(ch) && commutes(st))) {
+                    kinds.add("layer-order(" + c.getName() + ": " + ch.table() + ")");
+                }
+            }
+        }
+    }
+
+    /** Whether a layer entry gives the same card whichever side of another it is applied on: it only adds. */
+    private static boolean commutes(final Card.LayerChange ch) {
+        final Object v = ch.change();
+        return switch (ch.table()) {
+            case "boostPT", "hiddenKeywords" -> true;
+            case "types" -> v instanceof CardChangedType t && t.remove().isEmpty() && (t.removeType() == null || t.removeType().isEmpty());
+            case "keywords" -> v instanceof KeywordsChange k && !k.isRemoveAllKeywords() && k.getRemoveKeywords().isEmpty() && k.getRemovedKeywordInstances().isEmpty();
+            case "colors" -> v instanceof Card.CardColor col && col.additional();
+            default -> false;
+        };
     }
 
     private Player holderOf(final Game game, final String holder) {
@@ -2360,6 +2591,8 @@ public class GameState {
                     c.setGamePieceType(GamePieceType.TOKEN);
                 } else if (info.startsWith("ClassLevel:")) {
                     c.setClassLevel(Integer.parseInt(info.substring(info.indexOf(':') + 1)));
+                } else if (info.startsWith("Changes:")) {
+                    cardToChanges.put(c, Arrays.asList(URLDecoder.decode(info.substring("Changes:".length()), StandardCharsets.UTF_8).split("\n")));
                 } else if (info.startsWith("UnlockedRoom:")) {
                     c.unlockRoom(c.getController(), CardStateName.smartValueOf(info.substring(info.indexOf(':') + 1)));
                 }

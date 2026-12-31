@@ -3,6 +3,7 @@ package forge.game.card;
 import com.google.common.collect.ForwardingMap;
 import com.google.common.collect.Maps;
 import com.google.common.collect.Table;
+import com.google.common.collect.Tables;
 import com.google.common.collect.TreeBasedTable;
 
 import java.util.Map;
@@ -30,6 +31,11 @@ public final class CardChangedWords extends ForwardingMap<String, String> {
     private Map<String, String> resultCache = Maps.newHashMap();
 
     public CardChangedWords() {
+    }
+
+    /** Every word change by timestamp and the static that keeps it (0: a resolved effect's), read only. */
+    public Table<Long, Long, ?> cells() {
+        return Tables.unmodifiableTable(map);
     }
 
     public Long addEmpty(final long timestamp, final long staticId) {

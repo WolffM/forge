@@ -1052,7 +1052,7 @@ public class Card extends GameEntity implements Comparable<Card>, IHasSVars, ITr
         currentState.getView().updateName(currentState);
     }
 
-    private record CardChangedName(String newName, boolean addNonLegendaryCreatureNames) {
+    public record CardChangedName(String newName, boolean addNonLegendaryCreatureNames) {
         public boolean isOverwrite() {
             return newName != null;
         }
@@ -4280,7 +4280,7 @@ public class Card extends GameEntity implements Comparable<Card>, IHasSVars, ITr
         return ColorSet.fromMask(colors);
     }
 
-    private record CardColor(ColorSet color, boolean additional) {
+    public record CardColor(ColorSet color, boolean additional) {
 
     }
 
@@ -4775,6 +4775,43 @@ public class Card extends GameEntity implements Comparable<Card>, IHasSVars, ITr
     public final boolean stickerWouldFillBlank() {
         String name = getName();
         return StringUtils.isNotEmpty(name) && NAME_BLANK.matcher(name).find();
+    }
+
+    /**
+     * One entry of a characteristic's layer table: which table ({@link #getLayerChanges}), its timestamp, the static
+     * ability that keeps it (0 when none does: a resolved effect's), and the change itself.
+     */
+    public record LayerChange(String table, long timestamp, long staticId, Object change) {}
+
+    /**
+     * Every entry of every table that changes this card's name, types, colours, keywords, abilities, text or power and
+     * toughness, the statics' and the resolved effects' alike, for GameState to write or name what it cannot.
+     */
+    public List<LayerChange> getLayerChanges() {
+        final List<LayerChange> out = new ArrayList<>();
+        layerChanges(out, "types", changedCardTypes);
+        layerChanges(out, "typesByText", changedCardTypesByText);
+        layerChanges(out, "typesCDA", changedCardTypesCharacterDefining);
+        layerChanges(out, "names", changedCardNames);
+        layerChanges(out, "keywords", changedCardKeywords);
+        layerChanges(out, "keywordsByText", changedCardKeywordsByText);
+        layerChanges(out, "hiddenKeywords", hiddenExtrinsicKeywords);
+        layerChanges(out, "traits", changedCardTraits);
+        layerChanges(out, "traitsByText", changedCardTraitsByText);
+        layerChanges(out, "colors", changedCardColors);
+        layerChanges(out, "colorsByText", changedCardColorsByText);
+        layerChanges(out, "colorsCDA", changedCardColorsCharacterDefining);
+        layerChanges(out, "newPT", newPT);
+        layerChanges(out, "newPTText", newPTText);
+        layerChanges(out, "newPTCDA", newPTCharacterDefining);
+        layerChanges(out, "boostPT", boostPT);
+        layerChanges(out, "textColors", changedTextColors.cells());
+        layerChanges(out, "textTypes", changedTextTypes.cells());
+        return out;
+    }
+
+    private static void layerChanges(final List<LayerChange> out, final String table, final Table<Long, Long, ?> cells) {
+        for (Table.Cell<Long, Long, ?> c : cells.cellSet()) out.add(new LayerChange(table, c.getRowKey(), c.getColumnKey(), c.getValue()));
     }
 
     private List<PerpetualInterface> perpetual = new ArrayList<>();
