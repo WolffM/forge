@@ -4328,10 +4328,50 @@ public class AiController {
 
         result.addAll(mandatoryDiscard);
 
+        // a cost to us counted in the counters on its own card resolves before what adds to them:
+        // Smokestack's sacrifice counts its soot counters before its own upkeep trigger adds one
+        List<SpellAbility> counterAdders = Lists.newArrayList(putCounter);
+        counterAdders.addAll(evolve);
+        result.addAll(filterList(result, sa -> hurtsUsByCountersAdded(sa, counterAdders)));
+
         // damage and life loss for opponents resolves first, so they might lose before other triggers hurt us
         result.addAll(filterList(result, this::onlyHurtsOpponents));
 
         return result;
+    }
+
+    /**
+     * Whether {@code sa} costs this player an amount counted in the counters on its own card
+     * ({@code Count$CardCounters}) while one of {@code adders} puts counters on that same card:
+     * resolved after the adder, it would pay for the counter it is about to get.
+     */
+    private boolean hurtsUsByCountersAdded(SpellAbility sa, List<SpellAbility> adders) {
+        final String amountParam;
+        final ApiType api = sa.getApi();
+        if (api == ApiType.Sacrifice) {
+            amountParam = "Amount";
+        } else if (api == ApiType.LoseLife) {
+            amountParam = "LifeAmount";
+        } else if (api == ApiType.DealDamage) {
+            amountParam = "NumDmg";
+        } else if (api == ApiType.Discard || api == ApiType.Mill) {
+            amountParam = "NumCards";
+        } else {
+            return false;
+        }
+        if (!sa.hasParam(amountParam) || sa.usesTargeting()) {
+            return false;
+        }
+        final String counted = sa.getSVar(sa.getParam(amountParam));
+        if (counted == null || !counted.contains("CardCounters")) {
+            return false;
+        }
+        if (!AbilityUtils.getDefinedPlayers(sa.getHostCard(), sa.getParam("Defined"), sa).contains(player)) {
+            return false;
+        }
+        final Card host = sa.getHostCard();
+        return adders.stream().anyMatch(adder -> adder != sa && host.equals(adder.getHostCard()) && !adder.usesTargeting()
+                && "Self".equals(adder.getParamOrDefault("Defined", "Self")));
     }
 
     private boolean onlyHurtsOpponents(SpellAbility sa) {
